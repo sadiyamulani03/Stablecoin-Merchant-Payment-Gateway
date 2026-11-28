@@ -9,5 +9,4 @@ via_ir = true
 remappings = ["@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/", "forge-std/=lib/forge-std/src/"]
 
 [rpc_endpoints]
-adi_testnet = "${ADI_TESTNET_RPC_URL}"
 polygon_amoy = "${POLYGON_AMOY_RPC_URL}"
