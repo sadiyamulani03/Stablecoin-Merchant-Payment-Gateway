@@ -69,10 +69,37 @@ export default function Login() {
             setWalletStatus("error");
             return;
           }
+
+          // Wait for the idToken + identityToken pair to be available.
+          // useIdentityToken() can lag slightly behind the authenticated state
+          // after a Google OAuth redirect, so poll until both tokens are
+          // present before calling /api/auth/privy/verify.
+          const tokenDeadline = Date.now() + 15000;
+          let tokenReady = false;
+          while (Date.now() < tokenDeadline) {
+            const token = await getAccessToken();
+            if (token && identityToken) {
+              tokenReady = true;
+              break;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 80));
+          }
+          if (!tokenReady) {
+            setFormError("Unable to obtain your Privy tokens. Try signing in again.");
+            setWalletStatus("error");
+            return;
+          }
+
+          const token = await getAccessToken();
+          if (!token) {
+            setFormError("Unable to obtain Privy access token. Try again.");
+            setWalletStatus("error");
+            return;
+          }
           const verified = await apiFetch<VerifyPrivyResponse>("/api/auth/privy/verify", {
             method: "POST",
-            headers: { Authorization: `Bearer ${accessToken}` },
-            body: JSON.stringify({ idToken: accessToken, identityToken })
+            headers: { Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ idToken: token, identityToken })
           });
           if (verified.walletAddress.toLowerCase() !== walletAddress.toLowerCase()) {
             setFormError("Wallet ownership verification failed. Please try signing in again.");
