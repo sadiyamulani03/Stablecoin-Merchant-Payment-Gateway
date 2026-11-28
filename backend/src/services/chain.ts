@@ -1,4 +1,4 @@
-import {Contract, JsonRpcProvider, Wallet, parseUnits, formatUnits, isAddress} from "ethers";
+import {Contract, JsonRpcProvider, Wallet, formatUnits} from "ethers";
 import {getChain, type ChainKey} from "../config/chains.js";
 
 const tokenAbi = ["function decimals() view returns (uint8)","function approve(address,uint256) returns (bool)","function balanceOf(address) view returns (uint256)"];

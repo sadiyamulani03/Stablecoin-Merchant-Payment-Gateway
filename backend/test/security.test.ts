@@ -1,7 +1,6 @@
 import {describe,it,expect,vi,beforeEach,afterEach} from "vitest";
 import Fastify from "fastify";
 import type {FastifyInstance} from "fastify";
-import {prisma} from "../src/lib/prisma.js";
 import crypto from "node:crypto";
 
 const JWT_SECRET = "test-secret-at-least-32-characters-long!!";
