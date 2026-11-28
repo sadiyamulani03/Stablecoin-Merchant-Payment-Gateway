@@ -9,15 +9,6 @@ export const API_URL = configuredApiUrl
 export const API_URL_CONFIGURED = API_URL.length > 0;
 
 export const NETWORKS = {
-  "adi-testnet": {
-    name: "ADI Network AB Testnet",
-    shortName: "ADI Testnet",
-    chainId: 99999,
-    chainHex: "0x1869f",
-    rpc: "https://rpc.ab.testnet.adifoundation.ai/",
-    explorer: "https://explorer.ab.testnet.adifoundation.ai/",
-    currency: "ADI"
-  },
   "polygon-amoy": {
     name: "Polygon Amoy",
     shortName: "Polygon Amoy",
@@ -34,10 +25,10 @@ export type ChainKey = keyof typeof NETWORKS;
 export const CHAIN_KEYS = Object.keys(NETWORKS) as ChainKey[];
 
 export function getChain(search: string | null): ChainKey {
-  return search === "polygon-amoy" ? "polygon-amoy" : "adi-testnet";
+  return "polygon-amoy";
 }
 
-export const TOKEN_SYMBOL = "mDDSC";
+export const TOKEN_SYMBOL = "USDC";
 export const TOKEN_DECIMALS = 2;
 
 export const ROUTER_ABI = [
@@ -75,19 +66,32 @@ export const SUBSCRIPTION_ABI = [
   "event SubscriptionCancelled(bytes32 indexed subId,uint256 refunded)"
 ];
 
+export const ESCROW_ADDRESS = process.env.NEXT_PUBLIC_POLYGON_ESCROW_ADDRESS || "";
+export const ESCROW_DEPLOYED = ESCROW_ADDRESS.length > 0;
+
+export const ESCROW_ABI = [
+  "function openDeal(address importer,uint96 amount,uint64 exportDeadline,uint64 disputeWindow,address arbiter) returns (bytes32)",
+  "function fund(bytes32 dealId)",
+  "function getDeal(bytes32 dealId) view returns (address exporter,address importer,address arbiter,uint96 amount,uint64 exportDeadline,uint64 disputeWindow,uint64 shippedAt,uint64 disputedAt,uint16 resolutionBps,uint8 votes,bool importerSigned,bool exporterSigned,uint8 status)",
+  "function markShipped(bytes32 dealId,bytes32 evidenceHash)",
+  "function approve(bytes32 dealId)",
+  "function claimAfterDeadline(bytes32 dealId)",
+  "function reclaimIfNotShipped(bytes32 dealId)",
+  "function cancelUnfunded(bytes32 dealId)",
+  "function dispute(bytes32 dealId)",
+  "function signResolution(bytes32 dealId,uint16 resolutionBps)",
+  "function resolveTimeout(bytes32 dealId)",
+  "function stake(uint256 amount)",
+  "function unstake(uint256 amount)"
+];
+
 export const DEPLOYMENTS = {
-  "adi-testnet": {
-    token: process.env.NEXT_PUBLIC_ADI_TOKEN_ADDRESS || "",
-    router: process.env.NEXT_PUBLIC_ADI_ROUTER_ADDRESS || "",
-    subscriptions: process.env.NEXT_PUBLIC_ADI_SUBSCRIPTION_MANAGER_ADDRESS || ""
-  },
   "polygon-amoy": {
     token: process.env.NEXT_PUBLIC_POLYGON_TOKEN_ADDRESS || "",
-    router: process.env.NEXT_PUBLIC_POLYGON_ROUTER_ADDRESS || "",
-    subscriptions: process.env.NEXT_PUBLIC_POLYGON_SUBSCRIPTION_MANAGER_ADDRESS || ""
+    escrow: process.env.NEXT_PUBLIC_POLYGON_ESCROW_ADDRESS || ""
   }
 } as const;
 
 export const DEPLOYMENT_ADDRESSES_MISSING = (
-  Object.values(DEPLOYMENTS) as readonly { token: string; router: string; subscriptions: string }[]
-).some((deployment) => !deployment.token || !deployment.router || !deployment.subscriptions);
+  Object.values(DEPLOYMENTS) as readonly { token: string; escrow: string }[]
+).some((deployment) => !deployment.token || !deployment.escrow);

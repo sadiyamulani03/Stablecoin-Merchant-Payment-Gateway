@@ -1,4 +1,4 @@
-export type ChainKey = "adi-testnet" | "polygon-amoy";
+export type ChainKey = "polygon-amoy";
 
 export type PaymentStatus = "missing" | "pending" | "paid" | "refunded" | "expired" | "unknown";
 

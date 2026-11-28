@@ -11,7 +11,7 @@ import Shell from "../../../components/Shell";
 import { Alert, Badge, Card, KeyValue, StepList } from "../../../components/ui";
 import CopyButton from "../../../components/CopyButton";
 import { apiFetch } from "../../../lib/api";
-import { DEPLOYMENTS, NETWORKS, TOKEN_SYMBOL, getChain } from "../../../lib/config";
+import { DEPLOYMENTS, ESCROW_ABI, NETWORKS, TOKEN_SYMBOL, getChain } from "../../../lib/config";
 import {
   explorerTxUrl,
   formatAmount,
@@ -167,22 +167,22 @@ export default function PayPage() {
     if (!deployment.token) return;
     const tokenBalance = await readTokenBalance(activeProvider, deployment.token, activeAccount);
     setBalance(tokenBalance);
-    if (deployment.router) {
+    if (deployment.escrow) {
       const tokenAllowance = await readAllowance(
         activeProvider,
         deployment.token,
         activeAccount,
-        deployment.router
+        deployment.escrow
       );
       setAllowance(tokenAllowance);
     }
     try {
-      const onchain = await readContractPayment(activeProvider, deployment.router, params.paymentId);
+              const onchain = await readContractPayment(activeProvider, deployment.token, params.paymentId);
       setIntentExpiresAt(new Date(Number(onchain.createdAt) * 1000 + 3600 * 1000).toISOString());
     } catch {
       setIntentExpiresAt(null);
     }
-  }, [chain, deployment.router, deployment.token, params.paymentId]);
+  }, [chain, deployment.token, params.paymentId]);
 
   /// The wallet can switch accounts without a reload. This page signs with the account it cached, so
   /// a switch has to clear it and go back to the connect step; otherwise approve and pay would both be
@@ -309,12 +309,12 @@ export default function PayPage() {
         const tokenBalance = await readTokenBalance(embeddedProvider, deployment.token, embeddedAccount);
         setBalance(tokenBalance);
       }
-      if (deployment.router) {
+      if (          deployment.escrow) {
         const tokenAllowance = await readAllowance(
           embeddedProvider,
           deployment.token,
           embeddedAccount,
-          deployment.router
+          deployment.escrow
         );
         setAllowance(tokenAllowance);
       }
@@ -323,7 +323,7 @@ export default function PayPage() {
         setEmbeddedBalance(bal);
       }
       try {
-        const onchain = await readContractPayment(embeddedProvider, deployment.router, params.paymentId);
+        const onchain = await readContractPayment(embeddedProvider, deployment.token, params.paymentId);
         setIntentExpiresAt(new Date(Number(onchain.createdAt) * 1000 + 3600 * 1000).toISOString());
       } catch {
         setIntentExpiresAt(null);
@@ -354,7 +354,7 @@ export default function PayPage() {
 
   async function pay() {
     if (!activeProvider || !activeAccount || !payment) return;
-    if (!deployment.token || !deployment.router) {
+    if (!deployment.token || !deployment.escrow) {
       setError("Contract addresses are not configured for this network.");
       setStage("error");
       return;
@@ -377,7 +377,7 @@ export default function PayPage() {
         }
         const estimate = await estimateGasFee(
           activeProvider,
-          deployment.router,
+          deployment.escrow,
           "0x",
           0
         );
@@ -397,7 +397,7 @@ export default function PayPage() {
           activeProvider,
           deployment.token,
           activeAccount,
-          deployment.router,
+          deployment.escrow,
           payment.amount,
           2
         );
@@ -408,7 +408,7 @@ export default function PayPage() {
       }
       const hash = await payPayment(
         activeProvider,
-        deployment.router,
+        deployment.escrow,
         activeAccount,
         deployment.token,
         payment.paymentId

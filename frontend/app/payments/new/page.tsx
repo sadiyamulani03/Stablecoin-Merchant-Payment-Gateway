@@ -20,7 +20,7 @@ export default function NewPayment() {
   const { session, isResolved } = useSession();
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
-  const [chain, setChain] = useState<ChainKey>("adi-testnet");
+  const [chain, setChain] = useState<ChainKey>("polygon-amoy");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
