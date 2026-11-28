@@ -6,20 +6,20 @@
 - `npm test`
 - `npm run build`
 
-## Manual dual-testnet acceptance
-1. Deploy contracts separately to ADI AB Testnet and Polygon Amoy.
-2. Confirm each deploy script reports its expected chain ID and save the three addresses.
-3. Configure backend and frontend address variables independently for both networks.
+## Manual acceptance
+1. Deploy TradeEscrow to Polygon Amoy.
+2. Confirm the deploy script reports chain ID 80002 and save the escrow address.
+3. Configure backend and frontend address variables for Polygon Amoy.
 4. Start MySQL, backend, and frontend.
 5. Register a merchant with a test wallet address.
-6. Create one payment intent on each network.
-7. Open each QR payment page, connect a wallet, switch to the correct network, approve mDDSC, and pay.
-8. Verify PaymentRouter state and token balances on each explorer.
-9. Confirm the API returns `paid` after independent RPC verification.
-10. Test expiry, duplicate payment rejection, unsupported token rejection, and fee cap through Foundry tests.
+6. Open an escrow deal from the frontend.
+7. Fund the deal from the customer wallet, switch to Polygon Amoy, approve mDDSC, and confirm.
+8. Verify TradeEscrow state and token balances on the explorer.
+9. Confirm the API returns the deal status after independent RPC verification.
+10. Test deal lifecycle: open, fund, mark shipped, approve, claim, reclaim, cancel, dispute, and resolution through Foundry tests.
 
 ## Expected constraints
-- A payment intent requires a configured backend testnet signer and deployed contracts.
-- A customer needs test gas and mDDSC on the same network.
-- Refund requires the backend owner wallet to hold enough mock token and approve PaymentRouter; it does not reverse the original merchant transfer automatically.
-- Subscription creation is customer-signed and escrow-funded; periodic charges are not autonomous and backend charge automation is intentionally disabled.
+- An escrow deal requires a configured backend testnet signer and deployed TradeEscrow.
+- A customer needs test gas (POL) and mDDSC on Polygon Amoy.
+- Dispute and resolution are contract actions; the arbiter may sign a resolution when a deal is disputed.
+- The gateway verifies deal status independently via RPC; frontend-provided status is never trusted.

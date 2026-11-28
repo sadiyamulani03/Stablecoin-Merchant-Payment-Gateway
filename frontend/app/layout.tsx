@@ -6,7 +6,7 @@ import { PrivyProviderWrapper } from "../components/PrivyProviderWrapper";
 export const metadata: Metadata = {
   title: "MizanPay — Stablecoin Merchant Gateway",
   description:
-    "Testnet payment gateway for merchants: create payment requests, settle in mock mDDSC on ADI AB Testnet and Polygon Amoy, and reconcile on-chain state.",
+    "Single-chain non-custodial export escrow on Polygon Amoy. Exporters and importers open, fund and settle deals in a mock stablecoin.",
   applicationName: "MizanPay",
   formatDetection: { telephone: false }
 };

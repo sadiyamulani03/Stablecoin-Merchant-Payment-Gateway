@@ -33,13 +33,6 @@ export const registerSchema = z.object({
   password: z.string().min(10, "Use a password with at least 10 characters")
 });
 
-export const subscriptionSchema = z.object({
-  merchant: walletAddressSchema,
-  amount: amountSchema,
-  topUp: amountSchema,
-  period: z.number().int().positive()
-});
-
 export type FieldErrors = Record<string, string>;
 
 export function zodFieldErrors(error: z.ZodError): FieldErrors {
