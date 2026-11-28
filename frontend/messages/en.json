@@ -1,1 +1,1 @@
-{"brand":"MizanPay","checkout":{"title":"Complete your payment","pay":"Pay with connected wallet","pending":"Waiting for payment confirmation"},"merchant":{"dashboard":"Dashboard","newPayment":"New payment","subscriptions":"Subscriptions"}}
+{"brand":"MizanPay","checkout":{"title":"Fund the escrow deal","pay":"Fund with connected wallet","pending":"Waiting for funding confirmation"},"merchant":{"dashboard":"Escrow","newPayment":"New deal","subscriptions":"Subscriptions"}}

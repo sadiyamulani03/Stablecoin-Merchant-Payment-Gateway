@@ -99,157 +99,39 @@ Get merchant profile and payment statistics.
 
 ---
 
-## Payments
+## Escrow
 
-### POST /api/payments/create (auth)
+### GET /api/escrow/:dealId (auth)
 
-Create an on-chain payment intent and generate a QR code.
+Get an on-chain escrow deal with independent RPC verification.
 
-**Auth:** JWT required. `merchantId` in body must match authenticated merchant.
+**Auth:** JWT required. The authenticated merchant must own the deal.
 
-**Body:**
-```json
-{
-  "merchantId": "string",
-  "amount": "string (regex: ^\\d+(\\.\\d{1,2})?$)",
-  "description": "string (max 200)",
-  "chain": "adi-testnet | polygon-amoy"
-}
-```
-
-**Response (201):**
-```json
-{
-  "paymentId": "bytes32 hex string",
-  "qrCode": "data:image/png;base64,...",
-  "qrPayload": {
-    "paymentId": "string",
-    "amount": "string",
-    "currency": "AED",
-    "merchant": "string",
-    "network": "adi-testnet | polygon-amoy",
-    "token": "mDDSC",
-    "version": 1,
-    "chainId": number,
-    "url": "string"
-  },
-  "expiresAt": "ISO date string",
-  "txHash": "0x...",
-  "chain": "adi-testnet | polygon-amoy"
-}
-```
-
-**Errors:** 400 (invalid input), 401 (unauthenticated), 403 (forbidden), 404 (merchant not found), 503 (chain not configured)
-
----
-
-### GET /api/payments/:paymentId (auth optional)
-
-Get payment status with independent on-chain verification.
-
-**Query:** `?chain=adi-testnet|polygon-amoy` (default: adi-testnet)
+**Path:** `dealId` — the bytes32 deal identifier returned when the deal was opened.
 
 **Response (200):**
 ```json
 {
-  "paymentId": "string",
-  "status": "pending | paid | refunded | expired",
+  "dealId": "string",
+  "exporter": "string",
+  "importer": "string",
+  "arbiter": "string",
   "amount": "string",
-  "settledAt": "ISO date string | null",
-  "settlementMethod": "on-chain",
-  "chain": "adi-testnet | polygon-amoy",
-  "txHash": "0x... | null"
+  "exportDeadline": number,
+  "disputeWindow": number,
+  "shippedAt": number,
+  "disputedAt": number,
+  "resolutionBps": number,
+  "votes": number,
+  "importerSigned": boolean,
+  "exporterSigned": boolean,
+  "status": number
 }
 ```
 
-**Errors:** 400 (unsupported chain), 404 (payment not found)
+**Errors:** 401 (unauthenticated), 403 (forbidden), 404 (deal not found), 503 (escrow contract not configured)
 
----
-
-### POST /api/payments/:paymentId/refund (auth)
-
-Request a refund for a paid payment.
-
-**Auth:** JWT required. Merchant must own the payment.
-
-**Body:**
-```json
-{
-  "reason": "string (min 3, max 500)",
-  "chain": "adi-testnet | polygon-amoy"
-}
-```
-
-**Response (200):**
-```json
-{
-  "refundId": "0x...",
-  "status": "submitted",
-  "txHash": "0x..."
-}
-```
-
-**Errors:** 400 (invalid input), 401 (unauthenticated), 403 (forbidden), 404 (not found), 503 (refund failed)
-
----
-
-## Subscriptions
-
-### POST /api/subscriptions/create (auth)
-
-Returns 501 - customer-signed subscription creation is not exposed through this endpoint. Use the customer wallet flow.
-
-**Response (501):**
-```json
-{
-  "error": "Customer-signed subscription creation is not exposed through this merchant endpoint. Use the customer wallet flow; do not submit a customer private key to the API."
-}
-```
-
----
-
-### GET /api/subscriptions (auth)
-
-List subscriptions for a merchant.
-
-**Query:** `?merchantId=string` (must match authenticated merchant)
-
-**Response (200):**
-```json
-{
-  "subscriptions": [...]
-}
-```
-
-**Errors:** 401 (unauthenticated), 403 (forbidden)
-
----
-
-### POST /api/subscriptions/:id/charge (auth)
-
-Returns 501 - subscription charge automation not enabled in testnet package.
-
----
-
-## Analytics
-
-### GET /api/analytics/summary (auth)
-
-Get payment statistics for a merchant.
-
-**Query:** `?merchantId=string` (must match authenticated merchant)
-
-**Response (200):**
-```json
-{
-  "totalVolume": "string",
-  "txCount": number,
-  "avgTicket": "string",
-  "topMerchants": []
-}
-```
-
-**Errors:** 401 (unauthenticated), 403 (forbidden)
+**Security:** Deal status is always verified against the TradeEscrow contract via RPC. Frontend-provided status is never trusted.
 
 ---
 
@@ -257,7 +139,7 @@ Get payment statistics for a merchant.
 
 ### POST /api/webhooks/chain
 
-Receive chain event notifications with HMAC authentication.
+Receive escrow chain event notifications with HMAC authentication.
 
 **Headers:**
 - `x-webhook-signature`: HMAC-SHA256 hex digest of request body using `WEBHOOK_SECRET`
@@ -266,9 +148,9 @@ Receive chain event notifications with HMAC authentication.
 ```json
 {
   "eventId": "string (min 8 chars)",
-  "event": "PaymentSettled | PaymentRefunded",
-  "paymentId": "string",
-  "chain": "adi-testnet | polygon-amoy"
+  "event": "DealOpened | DealFunded | DealShipped | DealApproved | DealClaimed | DealReclaimed | DealDisputed | DealResolved | DealCancelled",
+  "dealId": "string",
+  "chain": "polygon-amoy"
 }
 ```
 
@@ -286,7 +168,7 @@ Receive chain event notifications with HMAC authentication.
 **Security:** 
 - HMAC compared using `crypto.timingSafeEqual` (timing-safe)
 - Duplicate event IDs rejected (idempotent)
-- Payment state is NOT updated by webhook; verified independently via RPC
+- Deal state is NOT updated by webhook; verified independently via RPC
 
 ---
 
@@ -300,7 +182,6 @@ Receive chain event notifications with HMAC authentication.
   "status": "ok",
   "service": "stablecoin-gateway-api",
   "networks": [
-    {"key": "adi-testnet", "chainId": 99999},
     {"key": "polygon-amoy", "chainId": 80002}
   ]
 }

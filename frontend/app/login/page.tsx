@@ -173,7 +173,7 @@ export default function Login() {
             <div className="eyebrow">Merchant portal</div>
             <h1 style={{ fontSize: 28, margin: "10px 0 6px" }}>Welcome back</h1>
             <p className="muted" style={{ marginBottom: 22 }}>
-              Sign in to create payment requests and track settlement on both testnets.
+              Sign in to open and manage escrow deals on Polygon Amoy.
             </p>
 
             {privyEnabled ? (
@@ -275,7 +275,7 @@ export default function Login() {
             <div className="stack-sm small muted">
               <p>Sessions expire 12 hours after sign-in.</p>
               <p>Payments settle in mDDSC, a mock stablecoin with no real value.</p>
-              <p>Supported networks: ADI AB Testnet (99999) and Polygon Amoy (80002).</p>
+              <p>Supported network: Polygon Amoy (80002).</p>
             </div>
           </div>
         </div>

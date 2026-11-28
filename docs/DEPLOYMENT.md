@@ -4,7 +4,7 @@
 
 - Node.js 22+
 - Foundry (foundryup)
-- A funded testnet deployer wallet for each network
+- A funded Polygon Amoy deployer wallet
 - MySQL 8+ (for backend)
 - Real private keys (never commit these)
 
@@ -17,8 +17,7 @@ cp .env.example .env
 Edit `.env` with your values. `.env` is git-ignored and must never be committed.
 
 ```
-# Required: Separate deployer keys per network (NEVER reuse one key)
-ADI_TESTNET_PRIVATE_KEY=0x<64-hex-characters>
+# Required: Polygon Amoy deployer key
 POLYGON_AMOY_PRIVATE_KEY=0x<64-hex-characters>
 
 # Required: Secrets
@@ -26,9 +25,8 @@ JWT_SECRET=at-least-32-random-characters
 WEBHOOK_SECRET=a-long-random-secret
 DATABASE_URL="mysql://USER:PASSWORD@HOST:3306/stablecoin_gateway"
 
-# Optional: RPC URLs (defaults provided)
-ADI_TESTNET_RPC_URL=https://rpc.ab.testnet.adifoundation.ai/
-POLYGON_AMOY_RPC_URL=https://polygon-amoy.g.alchemy.com/v2/<your-alchemy-api-key>
+# Optional: RPC URL (default provided)
+POLYGON_AMOY_RPC_URL=https://rpc-amoy.polygon.technology/
 ```
 
 Security rules for this step:
@@ -36,13 +34,11 @@ Security rules for this step:
 - `.env` and `frontend/.env.local` are git-ignored. Only `.env.example` is tracked, and it must
   contain placeholders or empty values — never a live key, secret, or credential-bearing URI.
 - An RPC URL that embeds a provider API key (for example an Alchemy app key in the URL path) **is a
-  secret**. Keep it in `.env` only, mark it `sync: false` in `render.yaml`, and rotate it before
-  publishing the repository or deploying to a hosted platform.
+  secret**. Keep it in `.env` only and rotate it before publishing the repository or deploying to a
+  hosted platform.
 - A MySQL connection string that embeds a username and password is a secret. Use
   `mysql://USER:PASSWORD@HOST:3306/stablecoin_gateway` for local work and a managed MySQL URI with credentials
   supplied only through the environment.
-- Use a separate deployer key per network. A single key used across chains means one compromise
-  exposes both deployments and both administrative roles.
 
 ## Step 2: Install Dependencies
 
@@ -65,67 +61,39 @@ forge build
 cd ..
 ```
 
-## Step 4: Deploy to ADI AB Testnet (Chain ID 99999)
-
-```bash
-cd contracts
-source ../.env
-DEPLOYER_PRIVATE_KEY="$ADI_TESTNET_PRIVATE_KEY" \
-  forge script script/Deploy.s.sol:Deploy \
-    --rpc-url "$ADI_TESTNET_RPC_URL" \
-    --broadcast \
-    --chain-id 99999
-```
-
-The script:
-- Verifies chain ID is 99999 or 80002 (rejects all others)
-- Deploys MockDDSC, PaymentRouter, SubscriptionManager
-- Configures supported token on each contract
-- Mints initial mDDSC to deployer
-- Prints all addresses
-
-Save output addresses:
-```
-ADI_TESTNET_TOKEN_ADDRESS=<printed>
-ADI_TESTNET_PAYMENT_ROUTER_ADDRESS=<printed>
-ADI_TESTNET_SUBSCRIPTION_MANAGER_ADDRESS=<printed>
-```
-
-## Step 5: Deploy to Polygon Amoy (Chain ID 80002)
+## Step 4: Deploy TradeEscrow to Polygon Amoy (Chain ID 80002)
 
 ```bash
 cd contracts
 source ../.env
 DEPLOYER_PRIVATE_KEY="$POLYGON_AMOY_PRIVATE_KEY" \
-  forge script script/Deploy.s.sol:Deploy \
+  forge script script/DeployEscrow.s.sol:DeployEscrow \
     --rpc-url "$POLYGON_AMOY_RPC_URL" \
     --broadcast \
     --chain-id 80002
 ```
 
-Save output addresses separately:
+The script deploys MockDDSC (USDC, 2 decimals) and TradeEscrow, configures the supported token, and
+prints the addresses.
+
+Save the output addresses:
 ```
 POLYGON_AMOY_TOKEN_ADDRESS=<printed>
-POLYGON_AMOY_PAYMENT_ROUTER_ADDRESS=<printed>
-POLYGON_AMOY_SUBSCRIPTION_MANAGER_ADDRESS=<printed>
+POLYGON_AMOY_ESCROW_ADDRESS=<printed>
 ```
 
-## Step 6: Configure Backend
+## Step 5: Configure Backend
 
 Add contract addresses to `.env`:
 
 ```
-ADI_TESTNET_TOKEN_ADDRESS=0x...
-ADI_TESTNET_PAYMENT_ROUTER_ADDRESS=0x...
-ADI_TESTNET_SUBSCRIPTION_MANAGER_ADDRESS=0x...
 POLYGON_AMOY_TOKEN_ADDRESS=0x...
-POLYGON_AMOY_PAYMENT_ROUTER_ADDRESS=0x...
-POLYGON_AMOY_SUBSCRIPTION_MANAGER_ADDRESS=0x...
+POLYGON_AMOY_ESCROW_ADDRESS=0x...
 ```
 
 Restart the backend after updating `.env`.
 
-## Step 7: Configure Frontend
+## Step 6: Configure Frontend
 
 ```bash
 cd frontend
@@ -135,17 +103,13 @@ cp .env.example .env.local
 Edit `frontend/.env.local`:
 
 ```
-NEXT_PUBLIC_ADI_TOKEN_ADDRESS=0x...
-NEXT_PUBLIC_ADI_ROUTER_ADDRESS=0x...
-NEXT_PUBLIC_ADI_SUBSCRIPTION_MANAGER_ADDRESS=0x...
 NEXT_PUBLIC_POLYGON_TOKEN_ADDRESS=0x...
-NEXT_PUBLIC_POLYGON_ROUTER_ADDRESS=0x...
-NEXT_PUBLIC_POLYGON_SUBSCRIPTION_MANAGER_ADDRESS=0x...
+NEXT_PUBLIC_POLYGON_ESCROW_ADDRESS=0x...
 ```
 
 Restart the frontend after updating `.env.local`.
 
-## Step 8: Start Services
+## Step 7: Start Services
 
 ```bash
 # MySQL
@@ -158,28 +122,18 @@ npm run dev --workspace backend
 npm run dev --workspace frontend
 ```
 
-## Network Isolation
-
-Each network has completely independent:
-- Contract deployments (separate addresses)
-- Environment variables
-- Backend configuration
-- Frontend configuration
-
-Never use one network's contract addresses on the other network. The deploy script rejects chain IDs other than 99999 and 80002.
-
 ## Local Testing with Anvil
 
 For local testing without testnet funds:
 
 ```bash
-# Start anvil with chain ID 99999
-anvil --chain-id 99999 --port 8545
+# Start anvil with chain ID 80002
+anvil --chain-id 80002 --port 8545
 
 # Deploy to local anvil
 cd contracts
 export DEPLOYER_PRIVATE_KEY=0xYOUR_ANVIL_TEST_ACCOUNT_PRIVATE_KEY
-forge script script/Deploy.s.sol:Deploy --rpc-url http://127.0.0.1:8545 --broadcast --chain-id 99999
+forge script script/DeployEscrow.s.sol:DeployEscrow --rpc-url http://127.0.0.1:8545 --broadcast --chain-id 80002
 
 # Update .env with local addresses and RPC URL
 ```
@@ -187,11 +141,10 @@ forge script script/Deploy.s.sol:Deploy --rpc-url http://127.0.0.1:8545 --broadc
 ## Verification
 
 After deployment, verify:
-1. `GET http://localhost:4000/health` returns both networks
-2. Contract addresses are correctly configured per network
-3. Payment creation succeeds on each network
-4. Customer payment flow completes on-chain
-5. Refund and subscription workflows work
+1. `GET http://localhost:4000/health` returns Polygon Amoy
+2. Contract addresses are correctly configured
+3. Escrow deal can be opened and funded on-chain
+4. Deal lifecycle (ship, approve, claim, reclaim, cancel, dispute, resolve) works
 
 ---
 
@@ -201,8 +154,7 @@ Target topology for the public testnet demonstration:
 
 ```
 Vercel (Next.js frontend)  ──HTTPS──▶  Render (Fastify API)  ──TLS──▶  MySQL 8
-                                                      └──JSON-RPC──▶ ADI AB Testnet (99999)
-                                                                    └──JSON-RPC──▶ Polygon Amoy (80002)
+                                                      └──JSON-RPC──▶ Polygon Amoy (80002)
 ```
 
 The repository is an npm workspace monorepo (`backend`, `frontend`). Both platforms build from the
@@ -240,8 +192,7 @@ Both workspaces also declare `engines.node: >=22` and expose a production `start
 | Auto-Deploy | on for the demo branch |
 
 `render.yaml` in the repository root encodes these settings as a Render Blueprint, except the
-values that must be supplied per account (`DATABASE_URL`, `CORS_ORIGIN`, `FRONTEND_URL`, and the two
-deployer keys).
+values that must be supplied per account (`DATABASE_URL`, `CORS_ORIGIN`, `FRONTEND_URL`).
 
 The backend binds `0.0.0.0` and reads the injected `PORT`; **do not set `PORT` manually** — Render
 injects it and the service must use that value.
@@ -257,16 +208,10 @@ injects it and the service must use that value.
 | `HOST` | `0.0.0.0` | Required container bind address |
 | `LOG_LEVEL` | `info` | Fastify/pino level (`debug`, `info`, `warn`, `error`) |
 | `CORS_ORIGIN` | `https://<project>.vercel.app` | Comma-separated allowlist; see CORS below |
-| `FRONTEND_URL` | `https://<project>.vercel.app` | Used to build the customer payment URL in the QR payload |
-| `DEFAULT_CHAIN` | `adi-testnet` | Fallback network when a request omits `chain` |
-| `ADI_TESTNET_RPC_URL` | ADI testnet RPC URL | Public JSON-RPC endpoint |
+| `FRONTEND_URL` | `https://<project>.vercel.app` | Used to build the deal URL in webhook payloads |
 | `POLYGON_AMOY_RPC_URL` | Polygon Amoy RPC URL | Public JSON-RPC endpoint |
-| `ADI_TESTNET_TOKEN_ADDRESS` | deployed token address | Public |
-| `ADI_TESTNET_PAYMENT_ROUTER_ADDRESS` | deployed router address | Public |
-| `ADI_TESTNET_SUBSCRIPTION_MANAGER_ADDRESS` | deployed subscription manager | Public |
 | `POLYGON_AMOY_TOKEN_ADDRESS` | deployed token address | Public |
-| `POLYGON_AMOY_PAYMENT_ROUTER_ADDRESS` | deployed router address | Public |
-| `POLYGON_AMOY_SUBSCRIPTION_MANAGER_ADDRESS` | deployed subscription manager | Public |
+| `POLYGON_AMOY_ESCROW_ADDRESS` | deployed escrow address | Public |
 
 **Secrets — set only on Render.** Never place these in the Vercel project, in `NEXT_PUBLIC_*`
 variables, in a repository file, or in a screenshot:
@@ -276,9 +221,7 @@ variables, in a repository file, or in a screenshot:
 | `DATABASE_URL` | MySQL connection string (credentials in the URI). Prefer a dedicated MySQL **database user** over the admin account. |
 | `JWT_SECRET` | ≥ 32 characters. Startup **fails fast** in `NODE_ENV=production` if shorter. |
 | `WEBHOOK_SECRET` | Long random secret used for HMAC webhook verification. |
-| `ADI_TESTNET_PRIVATE_KEY` | Testnet deployer key used to submit on-chain intents and refunds. |
-| `POLYGON_AMOY_PRIVATE_KEY` | Polygon Amoy deployer key (use a separate key per network). |
-| `ADI_TESTNET_RPC_URL` | RPC endpoint for chain 99999. |
+| `POLYGON_AMOY_PRIVATE_KEY` | Polygon Amoy deployer key. |
 | `POLYGON_AMOY_RPC_URL` | RPC endpoint for chain 80002. **Embeds a provider API key, so treat the whole URL as a secret.** |
 
 Render encrypts service environment variables at rest; mark them *Secret* so they are masked in the
@@ -286,13 +229,11 @@ dashboard and in build logs. The committed `render.yaml` deliberately declares e
 with `sync: false` (or `generateValue: true`) so that no secret value ever enters the repository;
 enter the real values in the Render dashboard instead.
 
-The deployer keys above are also the **contract owner** for `PaymentRouter` and
-`SubscriptionManager`, because the backend signs `refund()` calls, which are `onlyOwner`. If the
-deployer key is rotated, transfer ownership of both contracts to the new key's address on both
-chains, and keep the backend signer and the owner address identical. Ownership transfer in these
-contracts is **single-step and immediate** (`transferOwnership`), so confirm the destination
-address before broadcasting. `PaymentRouter` exposes `setTreasury`; `SubscriptionManager` does not,
-so its treasury address is fixed at deployment and cannot be changed afterwards.
+The deployer key above is also the **contract owner** for `TradeEscrow`, because the backend may sign
+admin actions. If the deployer key is rotated, transfer ownership of the contract to the new key's
+address on Polygon Amoy, and keep the backend signer and the owner address identical. Ownership
+transfer is **single-step and immediate** (`transferOwnership`), so confirm the destination
+address before broadcasting.
 
 ### CORS allowlist for the Vercel domain
 
@@ -339,10 +280,7 @@ or an unreachable instance.
 
 1. Push the deployment changes to the branch you want to demo.
 2. Render → **New → Web Service** → connect the repository → apply the settings above.
-3. Add every environment variable from the two tables above. Keep the six contract addresses
-   identical to the values already in the root `.env` (both networks share the same deployed
-   addresses because the same deployer nonce was used on each chain — they are still separate
-   deployments on separate chains).
+3. Add every environment variable from the two tables above.
 4. Deploy. The build log must show `npm ci` and the TypeScript compile, then the service logs
    `Server listening at http://0.0.0.0:<port>` and `MySQL connected`.
 5. Confirm `GET https://<api-host>/health` returns HTTP 200 with `"mysql":"connected"`.
@@ -370,15 +308,11 @@ table is public by definition.
 | Variable | Value |
 |---|---|
 | `NEXT_PUBLIC_API_URL` | `https://<api-host>` (the Render service URL, no trailing slash) |
-| `NEXT_PUBLIC_ADI_TOKEN_ADDRESS` | deployed ADI token address |
-| `NEXT_PUBLIC_ADI_ROUTER_ADDRESS` | deployed ADI router address |
-| `NEXT_PUBLIC_ADI_SUBSCRIPTION_MANAGER_ADDRESS` | deployed ADI subscription manager |
 | `NEXT_PUBLIC_POLYGON_TOKEN_ADDRESS` | deployed Amoy token address |
-| `NEXT_PUBLIC_POLYGON_ROUTER_ADDRESS` | deployed Amoy router address |
-| `NEXT_PUBLIC_POLYGON_SUBSCRIPTION_MANAGER_ADDRESS` | deployed Amoy subscription manager |
+| `NEXT_PUBLIC_POLYGON_ESCROW_ADDRESS` | deployed escrow address |
 
-**Never add** `DATABASE_URL`, `JWT_SECRET`, `WEBHOOK_SECRET`, `ADI_TESTNET_PRIVATE_KEY`, or
-`POLYGON_AMOY_PRIVATE_KEY` to Vercel. Any `NEXT_PUBLIC_*` value is readable by every visitor.
+**Never add** `DATABASE_URL`, `JWT_SECRET`, `WEBHOOK_SECRET`, or `POLYGON_AMOY_PRIVATE_KEY` to
+Vercel. Any `NEXT_PUBLIC_*` value is readable by every visitor.
 
 Set these variables in **Project Settings → Environment Variables** for **Production**, **Preview**,
 and **Development** as needed, then redeploy — Next.js only inlines them at build time, so
@@ -404,7 +338,7 @@ In development only, `http://localhost:4000` is used as the fallback.
 ### Deploy steps (Vercel)
 
 1. Import the repository, select the `frontend` root directory and the Next.js preset.
-2. Add the seven `NEXT_PUBLIC_*` variables (production values).
+2. Add the three `NEXT_PUBLIC_*` variables (production values).
 3. Deploy. The build must complete without errors.
 4. After the frontend is live, set `CORS_ORIGIN` and `FRONTEND_URL` on Render to the Vercel domain
    and redeploy the backend, then re-check the browser console for CORS errors.
@@ -433,8 +367,8 @@ In development only, `http://localhost:4000` is used as the fallback.
 1. `GET https://<api-host>/health` → HTTP 200, `"mysql":"connected"`.
 2. `GET https://<frontend-host>` loads and shows no "not configured" banner.
 3. Register a merchant in the browser; the merchant appears in the MySQL database.
-4. Create a payment; an on-chain intent is submitted and a `Payment` row is written to MySQL.
-5. Customer payment page loads, wallet connects to the correct chain, approval and payment confirm.
+4. Open an escrow deal; a `DealOpened` event is emitted on-chain on Polygon Amoy.
+5. Fund the deal from the importer wallet; the deal status updates on-chain.
 6. `GET https://<api-host>/health` still reports `"mysql":"connected"` after the flow.
 7. Confirm no secret appears in Render logs, Vercel logs, or the browser bundle.
 

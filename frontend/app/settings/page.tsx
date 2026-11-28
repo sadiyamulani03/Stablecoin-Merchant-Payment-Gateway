@@ -194,7 +194,7 @@ export default function Settings() {
             <ul className="stack-sm small muted" style={{ paddingLeft: 18, margin: 0 }}>
               <li>Private keys never belong in this frontend or in merchant settings.</li>
               <li>{TOKEN_SYMBOL} is a mock token. Requests have no real AED value.</li>
-              <li>Refunds and subscription charges are contract transactions and can be rejected on-chain.</li>
+              <li>Disputes and resolution actions are contract transactions and can be rejected on-chain.</li>
               <li>
                 Need the API surface?{" "}
                 <Link className="link" href="/api-docs">

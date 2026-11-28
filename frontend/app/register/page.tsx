@@ -111,7 +111,7 @@ export default function Register() {
           <div className="eyebrow">Merchant onboarding</div>
           <h1>Create your merchant account</h1>
           <p>
-            Set up a testnet merchant profile and a receiving wallet. You can create payment requests
+            Set up a testnet merchant profile and a receiving wallet. You can open escrow deals
             as soon as onboarding completes.
           </p>
         </div>
@@ -269,7 +269,7 @@ export default function Register() {
             <h2 style={{ fontSize: 17, marginBottom: 8 }}>What onboarding does</h2>
             <ul className="stack-sm small muted" style={{ paddingLeft: 18, margin: 0 }}>
               <li>Creates a merchant record and returns a session token valid for 12 hours.</li>
-              <li>Links your receiving wallet to every payment request you create.</li>
+              <li>Links your receiving wallet to every escrow deal you open.</li>
               <li>Does not move funds. Onboarding creates a database record only.</li>
             </ul>
           </div>
