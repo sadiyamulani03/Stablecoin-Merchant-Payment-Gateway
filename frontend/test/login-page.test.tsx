@@ -305,7 +305,7 @@ describe("Login page - Privy embedded wallet creation flow", () => {
     expect(mockUseCreateWallet().createWallet).toHaveBeenCalledTimes(1);
   });
 
-  it("navigates to dashboard after successful verification", async () => {
+  it("navigates to escrow after successful verification", async () => {
     const embeddedWallet = {
       type: "ethereum",
       address: "0xexistingwallet",
@@ -323,7 +323,7 @@ describe("Login page - Privy embedded wallet creation flow", () => {
     mockApiFetchFn.mockResolvedValue({ walletAddress: embeddedWallet.address });
 
     await waitFor(() => {
-      expect(router.push).toHaveBeenCalledWith("/dashboard");
+      expect(router.push).toHaveBeenCalledWith("/escrow");
     });
   });
 });

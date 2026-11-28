@@ -1,5 +1,5 @@
-import { BrowserProvider, Contract, MaxUint256, formatUnits, parseUnits, type JsonRpcSigner } from "ethers";
-import { NETWORKS, TOKEN_ABI, ROUTER_ABI, SUBSCRIPTION_ABI, type ChainKey } from "./config";
+import { BrowserProvider, Contract, formatUnits, parseUnits, type JsonRpcSigner } from "ethers";
+import { NETWORKS, TOKEN_ABI, type ChainKey } from "./config";
 import { shortenAddress } from "./format";
 
 export type Eip1193Request = { method: string; params?: unknown[] };
@@ -169,83 +169,3 @@ export async function approveToken(
   return receipt?.hash ?? "";
 }
 
-/// One-time router approval: refunds pull the principal back from the merchant wallet, so the
-/// merchant grants the router an unlimited allowance once instead of per-payment.
-export async function approveUnlimited(
-  provider: BrowserProvider,
-  tokenAddress: string,
-  account: string,
-  spender: string
-): Promise<string> {
-  const token = new Contract(tokenAddress, TOKEN_ABI, await signerFor(provider, account));
-  const tx = await token.approve(spender, MaxUint256);
-  const receipt = await tx.wait();
-  return receipt?.hash ?? "";
-}
-
-export async function payPayment(
-  provider: BrowserProvider,
-  routerAddress: string,
-  account: string,
-  tokenAddress: string,
-  paymentId: string
-): Promise<string> {
-  const router = new Contract(routerAddress, ROUTER_ABI, await signerFor(provider, account));
-  const tx = await router.pay(paymentId, tokenAddress);
-  const receipt = await tx.wait();
-  return receipt?.hash ?? "";
-}
-
-export async function readContractPayment(
-  provider: BrowserProvider,
-  routerAddress: string,
-  paymentId: string
-): Promise<{
-  merchant: string;
-  customer: string;
-  token: string;
-  amount: bigint;
-  createdAt: bigint;
-  paidAt: bigint;
-  status: bigint;
-}> {
-  const router = new Contract(routerAddress, ROUTER_ABI, provider);
-  const payment = await router.getPayment(paymentId);
-  return {
-    merchant: payment.merchant,
-    customer: payment.customer,
-    token: payment.token,
-    amount: BigInt(payment.amount),
-    createdAt: BigInt(payment.createdAt),
-    paidAt: BigInt(payment.paidAt),
-    status: BigInt(payment.status)
-  };
-}
-
-export async function readContractSubscription(
-  provider: BrowserProvider,
-  subscriptionsAddress: string,
-  subId: string
-): Promise<{
-  customer: string;
-  merchant: string;
-  token: string;
-  amountPerPeriod: bigint;
-  balance: bigint;
-  period: bigint;
-  nextChargeAt: bigint;
-  status: bigint;
-}> {
-  const manager = new Contract(subscriptionsAddress, SUBSCRIPTION_ABI, provider);
-  const subscription = await manager.subscriptions(subId);
-  return {
-    customer: subscription.customer,
-    merchant: subscription.merchant,
-    token: subscription.token,
-    amountPerPeriod: BigInt(subscription.amountPerPeriod),
-    balance: BigInt(subscription.balance),
-    period: BigInt(subscription.period),
-    nextChargeAt: BigInt(subscription.nextChargeAt),
-    status: BigInt(subscription.status)
-  };
-}

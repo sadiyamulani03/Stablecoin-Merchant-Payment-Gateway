@@ -114,7 +114,7 @@ describe("isEmbeddedEthereumWallet", () => {
   });
 });
 
-describe("dashboard sign-in navigation", () => {
+describe("escrow sign-in navigation", () => {
   it("navigates to login when no Privy embedded wallet exists", () => {
     const metamask = makeWallet({
       address: "0xmetamask",
