@@ -1,7 +1,5 @@
 import type { ChainKey } from "./config";
 import { NETWORKS } from "./config";
-import type { PaymentStatus } from "./types";
-
 export function formatAmount(value: string | number | null | undefined): string {
   if (value === null || value === undefined || value === "") return "0.00";
   const numeric = typeof value === "number" ? value : Number(value);
@@ -64,74 +62,36 @@ export function explorerAddressUrl(chain: ChainKey, address: string | null | und
 
 export type StatusTone = "pending" | "success" | "danger" | "neutral" | "info";
 
-export function paymentStatusMeta(status: PaymentStatus | string | null | undefined): {
+export function dealStatusMeta(status: number | string | null | undefined): {
   label: string;
   tone: StatusTone;
 } {
-  switch (status) {
-    case "paid":
-      return { label: "Paid", tone: "success" };
-    case "pending":
-      return { label: "Pending", tone: "pending" };
-    case "refunded":
-      return { label: "Refunded", tone: "info" };
-    case "expired":
-      return { label: "Expired", tone: "neutral" };
-    case "missing":
-      return { label: "Not found on-chain", tone: "danger" };
+  if (status == null) return { label: "Not found", tone: "neutral" };
+  const n = typeof status === "string" ? Number(status) : status;
+  if (!Number.isFinite(n)) return { label: "Unknown", tone: "neutral" };
+  switch (n) {
+    case 0:
+      return { label: "Not found", tone: "neutral" };
+    case 1:
+      return { label: "Open", tone: "pending" };
+    case 2:
+      return { label: "Funded", tone: "success" };
+    case 3:
+      return { label: "Shipped", tone: "info" };
+    case 4:
+      return { label: "Approved", tone: "success" };
+    case 5:
+      return { label: "Claimed", tone: "success" };
+    case 6:
+      return { label: "Reclaimed", tone: "info" };
+    case 7:
+      return { label: "Disputed", tone: "danger" };
+    case 8:
+      return { label: "Resolved", tone: "info" };
+    case 9:
+      return { label: "Cancelled", tone: "neutral" };
     default:
       return { label: "Unknown", tone: "neutral" };
-  }
-}
-
-export function subscriptionStatusMeta(status: number | bigint | string | undefined): {
-  label: string;
-  tone: StatusTone;
-} {
-  if (typeof status === "number" || typeof status === "bigint") {
-    switch (Number(status)) {
-      case 0:
-        return { label: "Not found", tone: "neutral" };
-      case 1:
-        return { label: "Active", tone: "success" };
-      case 2:
-        return { label: "Paused", tone: "pending" };
-      case 3:
-        return { label: "Cancelled", tone: "neutral" };
-      case 4:
-        return { label: "Exhausted", tone: "danger" };
-      default:
-        return { label: "Unknown", tone: "neutral" };
-    }
-  }
-  switch (status) {
-    case "active":
-      return { label: "Active", tone: "success" };
-    case "paused":
-      return { label: "Paused", tone: "pending" };
-    case "cancelled":
-      return { label: "Cancelled", tone: "neutral" };
-    case "exhausted":
-      return { label: "Exhausted", tone: "danger" };
-    default:
-      return { label: "Active", tone: "success" };
-  }
-}
-
-export function paymentStatusFromContract(status: number | bigint): PaymentStatus {
-  switch (Number(status)) {
-    case 0:
-      return "missing";
-    case 1:
-      return "pending";
-    case 2:
-      return "paid";
-    case 3:
-      return "refunded";
-    case 4:
-      return "expired";
-    default:
-      return "unknown";
   }
 }
 
@@ -145,3 +105,4 @@ export function formatUnitsSafe(value: bigint, decimals: number): string {
   const grouped = whole.toLocaleString("en-US");
   return `${negative ? "-" : ""}${grouped}${decimals > 0 ? `.${fractionText}` : ""}`;
 }
+

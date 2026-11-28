@@ -84,7 +84,7 @@ export default function Login() {
             email: verified.email ?? null,
             provider: "privy"
           });
-          router.push("/dashboard");
+          router.push("/escrow");
         } catch (error) {
           setFormError(error instanceof Error ? error.message : "Privy sign-in failed. Try again.");
           setWalletStatus("error");
@@ -157,7 +157,7 @@ export default function Login() {
         name: response.name,
         remember
       });
-      router.push("/dashboard");
+      router.push("/escrow");
     } catch (error) {
       setFormError(loginErrorMessage(error));
     } finally {

@@ -7,10 +7,7 @@ import { API_URL_CONFIGURED, DEPLOYMENT_ADDRESSES_MISSING } from "../lib/config"
 import { useSession } from "./SessionProvider";
 
 const NAV_LINKS = [
-  { href: "/dashboard", label: "Dashboard" },
-  { href: "/payments/new", label: "New payment" },
-  { href: "/history", label: "Payments" },
-  { href: "/subscriptions", label: "Subscriptions" },
+  { href: "/escrow", label: "Escrow" },
   { href: "/settings", label: "Settings" },
   { href: "/api-docs", label: "API docs" }
 ];

@@ -92,7 +92,7 @@ export default function Register() {
         name: form.name,
         remember: true
       });
-      router.push("/dashboard");
+      router.push("/escrow");
     } catch (error) {
       if (error instanceof ApiError && error.status === 400) {
         const serverErrors = backendFieldErrors(error.fieldErrors);
