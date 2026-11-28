@@ -100,8 +100,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
       <footer className="footer">
         <div className="cluster" style={{ justifyContent: "space-between" }}>
-          <span>MizanPay · Testnet environment only · mDDSC is a mock token and has no real AED value.</span>
-          <span className="muted-soft">ADI AB Testnet 99999 · Polygon Amoy 80002</span>
+          <span>MizanPay · Testnet environment only · USDC is a mock token and has no real AED value.</span>
+          <span className="muted-soft">Polygon Amoy 80002</span>
         </div>
       </footer>
     </div>

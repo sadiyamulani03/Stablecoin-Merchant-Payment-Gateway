@@ -68,7 +68,7 @@ async function buildApp(appId: string | null = "test-app-id-12345"): Promise<Fas
   process.env.PRIVY_API_URL = "https://auth.privy.io";
   const {registerRoutes} = await import("../src/routes/api.js");
   const app=Fastify({logger:false});
-  app.decorate("authenticate",async(_request:any,_reply:any)=>{});
+  app.decorate("authenticate",async()=>{});
   await registerRoutes(app);
   return app;
 }

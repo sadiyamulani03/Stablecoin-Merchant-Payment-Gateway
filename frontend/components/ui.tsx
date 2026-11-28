@@ -166,3 +166,34 @@ export function StepList({ steps }: { steps: { label: string; state: "todo" | "a
     </ol>
   );
 }
+
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+
+export function Button({
+  onClick,
+  children,
+  variant = "primary",
+  disabled = false,
+  className = "",
+  type = "button",
+  ...rest
+}: {
+  onClick?: () => void;
+  children?: ReactNode;
+  variant?: ButtonVariant;
+  disabled?: boolean;
+  className?: string;
+  type?: "button" | "submit" | "reset";
+} & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      type={type}
+      onClick={onClick}
+      disabled={disabled}
+      className={`btn ${variant}${className ? ` ${className}` : ""}`.trim()}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+}

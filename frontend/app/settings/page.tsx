@@ -162,20 +162,17 @@ export default function Settings() {
                         <span className="mono">{shortenAddress(deployment.token)}</span>
                       </span>
                       <span>
-                        Payment router: <span className="mono">{shortenAddress(deployment.router)}</span>
-                      </span>
-                      <span>
-                        Subscriptions: <span className="mono">{shortenAddress(deployment.subscriptions)}</span>
+                        TradeEscrow: <span className="mono">{shortenAddress(deployment.escrow)}</span>
                       </span>
                     </div>
                     <div className="btn-row">
                       <a
                         className="btn ghost sm"
-                        href={explorerAddressUrl(chain, deployment.router) ?? "#"}
+                        href={explorerAddressUrl(chain, deployment.escrow) ?? "#"}
                         target="_blank"
                         rel="noreferrer"
                       >
-                        Router on explorer
+                        Escrow on explorer
                       </a>
                       <a
                         className="btn ghost sm"

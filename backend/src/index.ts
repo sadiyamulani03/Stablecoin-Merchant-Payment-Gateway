@@ -59,7 +59,7 @@ export async function buildServer(){
   }
   await app.register(jwt,{secret:jwtSecret});
   await registerAuth(app);
-  app.get("/health",async()=>({status:"ok",service:"stablecoin-gateway-api",database:"mysql",mysql:isDbConnected()?"connected":"disconnected",networks:[{key:"adi-testnet",chainId:99999},{key:"polygon-amoy",chainId:80002}]}));
+  app.get("/health",async()=>({status:"ok",service:"stablecoin-gateway-api",database:"mysql",mysql:isDbConnected()?"connected":"disconnected",networks:[{key:"polygon-amoy",chainId:80002}]}));
   await registerRoutes(app);
   return app;
 }

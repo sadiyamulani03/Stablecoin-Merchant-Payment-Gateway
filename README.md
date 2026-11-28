@@ -1,22 +1,22 @@
 # Stablecoin Merchant Payment Gateway
 
-A dual-testnet merchant payment gateway for accepting blockchain-based stablecoin payments. Built for the ADI AB Testnet (Chain ID 99999) and Polygon Amoy Testnet (Chain ID 80002).
+A single-chain Polygon Amoy escrow product for cross-border export settlements. Merchants and exporters run trade escrow deals on Polygon Amoy (Chain ID 80002) using a non-custodial dispute-resolution flow. No second testnet.
 
 ## Product Overview
 
-The Stablecoin Merchant Payment Gateway enables merchants to accept blockchain-based payments using test stablecoins (mDDSC) on two testnets. Merchants can create payment intents, generate QR codes, and track settlement. Customers can pay from their EVM wallets with network switching, token approval, and on-chain confirmation.
+The Stablecoin Merchant Payment Gateway runs on Polygon Amoy only. Exporters open trade escrow deals, importers fund them, exporters mark shipments, and the escrow releases funds to the exporter only after the importer approves within the shipping window. If the importer never approves, the importer can reclaim the escrowed funds after the export deadline. If the deal is disputed, the arbiter signs a resolution; after the dispute window lapses the escrow auto-releases according to the arbiter's resolution.
 
 ## Problem Statement
 
-Merchants need a simple, secure way to accept stablecoin payments on blockchain testnets. Existing solutions are often complex, require smart contract interaction knowledge, or lack proper merchant/customer separation. This project provides a complete, tested payment gateway with merchant dashboard, customer checkout, and backend verification.
+Exporters shipping goods to importers need a secure, non-custodial escrow that releases funds only when the exporter ships and the importer approves, with a timeboxed dispute path for the arbiter. Existing solutions are either custodial, require heavy integration, or provide no automated deadline-based resolution.
 
 ## Solution
 
 A full-stack application with:
 
-- **Smart Contracts** (Solidity 0.8.28, Foundry): MockDDSC token, PaymentRouter, SubscriptionManager with access control, reentrancy protection, and replay protection.
-- **Backend** (Fastify, TypeScript, ethers.js v6, MySQL 8 + Prisma ORM): JWT authentication, payment intent management, on-chain transaction verification, webhook HMAC authentication, idempotent processing.
-- **Frontend** (Next.js 16 App Router, React, Tailwind CSS): Merchant dashboard, payment creation, QR codes, customer checkout with wallet integration.
+- **Smart Contracts** (Solidity 0.8.20, Foundry): `TradeEscrow` contract with exporter/importer/arbiter roles, funding, shipment marking, approval, deadline-based claiming, reclaim-if-not-shipped, cancellation of unfunded deals, dispute + arbiter resolution, and a stake system for exporters.
+- **Backend** (Fastify, TypeScript, ethers.js v6, MySQL 8 + Prisma ORM): JWT authentication, escrow deal management, on-chain transaction verification, webhook HMAC authentication, idempotent processing.
+- **Frontend** (Next.js 16 App Router, React, Tailwind CSS): Merchant dashboard, escrow deal creation, QR codes, customer checkout with wallet integration.
 
 ## Architecture
 
@@ -27,11 +27,10 @@ A full-stack application with:
 │                 │      │                 │      │   (Foundry)     │
 └─────────────────┘      └─────────────────┘      └─────────────────┘
        │                        │                        │
-       │                        │                        │
        ▼                        ▼                        ▼
-   LocalStorage           MySQL (Prisma)         ADI (99999) / Amoy (80002)
-   (JWT token)            (Merchants,             MockDDSC, PaymentRouter,
-                        Payments,                SubscriptionManager
+   LocalStorage           MySQL (Prisma)            Polygon Amoy (80002)
+   (JWT token)            (Merchants,                TradeEscrow,
+                        Payments,                  USDC mocked as 2-decimal token)
                         WebhookEvents)
 ```
 
@@ -39,7 +38,7 @@ A full-stack application with:
 
 | Layer | Technology | Version |
 |-------|-----------|---------|
-| Smart Contracts | Solidity | 0.8.28 |
+| Smart Contracts | Solidity | 0.8.20 |
 | Smart Contract Framework | Foundry | 1.9.0 |
 | Smart Contract Library | OpenZeppelin Contracts | 5.x |
 | Backend | Fastify | 5.x |
@@ -52,44 +51,41 @@ A full-stack application with:
 | Styling | Tailwind CSS | 4.x |
 | Testing | Vitest | 5.x |
 
-## Supported Testnets
+## Supported Network
 
 | Network | Chain ID | Hex | RPC | Explorer |
 |---------|----------|-----|-----|----------|
-| ADI AB Testnet | 99999 | 0x1869f | https://rpc.ab.testnet.adifoundation.ai/ | https://explorer.ab.testnet.adifoundation.ai/ |
 | Polygon Amoy | 80002 | 0x13882 | https://rpc-amoy.polygon.technology/ | https://amoy.polygonscan.com/ |
 
 ## Smart Contract Design
 
-### MockDDSC
-Test-only ERC-20 token with 2 decimals. Unrestricted mint for testnet use only. NOT a real stablecoin.
+### USDC (test-use mock, 2 decimals)
 
-### PaymentRouter
-- Creates single-use payment intents with unique payment IDs
-- Customers pay with approved tokens; merchant receives principal minus fee
-- Treasury receives platform fee (configurable, max 500 bps)
-- Owner can refund within 30-day window
-- ReentrancyGuard on pay/refund
-- Checks-Effects-Interactions pattern
+Test-only ERC-20 used as the escrow token for Polygon Amoy demos. Unrestricted mint for testnet use only. NOT a real stablecoin.
 
-### SubscriptionManager
-- Pre-funded recurring payment escrow
-- Customer creates subscription with initial top-up
-- Merchant charges when due (manual, not autonomous)
-- Customer can topUp, pause, resume, cancel
-- Cancel refunds remaining escrow balance
+### TradeEscrow
+
+- Creates single-use escrow deals with exporter, importer, arbiter, amount, export deadline, dispute window
+- Importer or exporter funds the deal
+- Exporter marks shipment with an evidence hash
+- Importer or arbiter approves
+- Exporter claims after the dispute window closes
+- Importer reclaims if not shipped by the export deadline
+- Unfunded deals can be cancelled
+- Disputes let the arbiter sign a resolution; after 2× the dispute window from the export deadline the escrow auto-resolves by the arbiter's resolution or returns to the exporter
+- Staking system for exporters (capped per exporter)
 
 ## Payment Flow
 
-1. Merchant logs in and creates a payment intent (amount, description, chain)
-2. Backend creates on-chain intent via PaymentRouter.createIntent()
-3. Backend generates QR code with payment details
-4. Customer scans QR or opens payment link
-5. Customer connects wallet, switches to correct network
-6. Customer approves token spending to PaymentRouter
-7. Customer executes PaymentRouter.pay()
+1. Exporter logs in and opens an escrow deal (amount, export deadline, dispute window, importer, arbiter)
+2. Backend creates on-chain intent via `TradeEscrow.openDeal()`
+3. Backend generates QR code with escrow details
+4. Importer scans QR or opens escrow link
+5. Importer connects wallet, switches to Polygon Amoy
+6. Importer approves token spending to TradeEscrow
+7. Importer executes `TradeEscrow.fund()`
 8. Backend verifies transaction on-chain (receipt + events)
-9. Payment status updated to "paid" only after on-chain confirmation
+9. Escrow status updated only after on-chain confirmation
 
 ## API Reference
 
@@ -98,6 +94,7 @@ See `docs/API.md` for complete endpoint documentation.
 ## Setup Instructions
 
 ### Prerequisites
+
 - Node.js 22+
 - Foundry (foundryup)
 - MySQL 8+ (or Docker)
@@ -106,7 +103,7 @@ See `docs/API.md` for complete endpoint documentation.
 
 ```bash
 # Clone repository
-cd /path/to/stablecoin-gateway-dual-testnet/stablecoin-gateway
+cd /path/to/stablecoin-gateway/stablecoin-gateway
 
 # Install dependencies
 npm install
@@ -182,42 +179,27 @@ The Render service settings are also encoded as a Blueprint in `render.yaml`.
 
 ## Deployment
 
-### Deploy to ADI AB Testnet (99999)
-
-```bash
-cd contracts
-source ../.env
-DEPLOYER_PRIVATE_KEY="$ADI_TESTNET_PRIVATE_KEY" \
-  forge script script/Deploy.s.sol:Deploy \
-    --rpc-url "$ADI_TESTNET_RPC_URL" \
-    --broadcast \
-    --chain-id 99999
-```
-
 ### Deploy to Polygon Amoy (80002)
 
 ```bash
 cd contracts
 source ../.env
 DEPLOYER_PRIVATE_KEY="$POLYGON_AMOY_PRIVATE_KEY" \
-  forge script script/Deploy.s.sol:Deploy \
+  forge script script/DeployEscrow.s.sol:DeployEscrow \
     --rpc-url "$POLYGON_AMOY_RPC_URL" \
     --broadcast \
     --chain-id 80002
 ```
 
-Save deployment addresses separately for each network. Do not mix addresses between networks.
+Save the `TradeEscrow` deployment address. The contract is deployed only on Polygon Amoy; there is no second network.
 
 ### Configure Backend
 
 Fill in contract addresses in `.env`:
+
 ```
-ADI_TESTNET_TOKEN_ADDRESS=0x...
-ADI_TESTNET_PAYMENT_ROUTER_ADDRESS=0x...
-ADI_TESTNET_SUBSCRIPTION_MANAGER_ADDRESS=0x...
 POLYGON_AMOY_TOKEN_ADDRESS=0x...
-POLYGON_AMOY_PAYMENT_ROUTER_ADDRESS=0x...
-POLYGON_AMOY_SUBSCRIPTION_MANAGER_ADDRESS=0x...
+POLYGON_AMOY_ESCROW_ADDRESS=0x1774e09397f5f5c258E695c691A309bFf42c906d
 ```
 
 ### Configure Frontend
@@ -231,18 +213,21 @@ See `.env.example` for all required variables. Never commit real private keys or
 ## Testing
 
 ### Smart Contract Tests
-18 Foundry tests covering payment splitting, double-spend protection, expiry, fee caps, refund authorization, subscription charging/cancellation, and access control.
+
+Foundry tests for `TradeEscrow` cover deal opening, funding, shipment marking, approval, claiming after deadline, reclaim-if-not-shipped, cancellation of unfunded deals, dispute, and arbiter resolution.
 
 ### Backend Tests
+
 Vitest tests covering chain configuration, authentication, merchant isolation, webhook security, and Prisma schema validation.
 
 ### Frontend Tests
+
 Vitest tests covering frontend chain configuration.
 
 ## Limitations
 
-- MockDDSC is a test token only, not a real stablecoin
-- Subscription charge automation is not enabled (manual merchant charge only)
+- The escrow token is a test 2-decimal ERC-20 used only for Polygon Amoy demos, not a real stablecoin
+- Dispute resolution requires the arbiter to sign before the timeout
 - Backend charge automation requires explicit customer authorization
 - No KYC/AML integration
 - No ERC-4337 account abstraction

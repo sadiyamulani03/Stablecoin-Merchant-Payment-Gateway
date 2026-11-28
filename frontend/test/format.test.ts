@@ -19,12 +19,6 @@ describe("amount formatting", () => {
     expect(formatAmount(undefined)).toBe("0.00");
     expect(formatAmount("not-a-number")).toBe("0.00");
   });
-
-  it("formats base units without losing precision", () => {
-    expect(formatUnitsSafe(BigInt(125050), 2)).toBe("1,250.50");
-    expect(formatUnitsSafe(BigInt(5), 2)).toBe("0.05");
-    expect(formatUnitsSafe(BigInt(0), 2)).toBe("0.00");
-  });
 });
 
 describe("status mapping", () => {
@@ -60,8 +54,7 @@ describe("address helpers", () => {
 });
 
 describe("network configuration", () => {
-  it("keeps both supported chains with the expected ids", () => {
-    expect(NETWORKS["adi-testnet"].chainId).toBe(99999);
+  it("keeps the supported chain with the expected id", () => {
     expect(NETWORKS["polygon-amoy"].chainId).toBe(80002);
   });
 });

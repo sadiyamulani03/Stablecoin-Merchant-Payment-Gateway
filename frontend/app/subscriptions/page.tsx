@@ -10,15 +10,14 @@ import { Alert, Badge, Card, EmptyState, Field, KeyValue, StepList } from "../..
 import CopyButton from "../../components/CopyButton";
 import { useSession } from "../../components/SessionProvider";
 import { apiFetch } from "../../lib/api";
-import { DEPLOYMENTS, NETWORKS, SUBSCRIPTION_ABI, TOKEN_SYMBOL, type ChainKey } from "../../lib/config";
+import { DEPLOYMENTS, ESCROW_ABI, NETWORKS, TOKEN_SYMBOL, type ChainKey } from "../../lib/config";
 import {
   explorerTxUrl,
   formatAmount,
   formatDateTime,
   formatRelative,
   formatUnitsSafe,
-  shortenAddress,
-  subscriptionStatusMeta
+  shortenAddress
 } from "../../lib/format";
 import type { MerchantSummary, SubscriptionListResponse } from "../../lib/types";
 import {
@@ -28,10 +27,11 @@ import {
   describeWalletError,
   ensureChain,
   onAccountsChanged,
-  readContractSubscription,
-  signerFor
+  signerFor,
+  readContractSubscription
 } from "../../lib/wallet";
 import { amountSchema, walletAddressSchema, zodFieldErrors, type FieldErrors } from "../../lib/validation";
+import { subscriptionStatusMeta } from "../../lib/format";
 
 const PERIODS = [
   { label: "Weekly (7 days)", seconds: 604800 },
@@ -199,7 +199,7 @@ export default function Subscriptions() {
       setFieldErrors(errors);
       return;
     }
-    if (!deployment.token || !deployment.subscriptions) {
+    if (!deployment.token || !deployment.escrow) {
       setError("Contract addresses are not configured for this network.");
       return;
     }
@@ -214,13 +214,13 @@ export default function Subscriptions() {
         activeProvider,
         deployment.token,
         activeAccount,
-        deployment.subscriptions,
+        deployment.escrow,
         funding,
         decimals
       );
       const manager = new Contract(
-        deployment.subscriptions,
-        SUBSCRIPTION_ABI,
+        deployment.escrow,
+        ESCROW_ABI,
         await signerFor(activeProvider, activeAccount)
       );
       const tx = await manager.createSubscription(
@@ -264,16 +264,16 @@ export default function Subscriptions() {
       setError("Enter the subscription ID you want to inspect.");
       return;
     }
-    if (!deployment.subscriptions) {
-      setError("Subscription manager address is not configured for this network.");
+    if (!deployment.escrow) {
+      setError("Escrow address is not configured for this network.");
       return;
     }
 
     setBusy(true);
     try {
       const { provider: activeProvider } = await ensureWallet();
-      const state = await readContractSubscription(activeProvider, deployment.subscriptions, subId.trim());
-      setSubscription(state);
+      const subscriptionState = await readContractSubscription(activeProvider, deployment.escrow, subId.trim());
+      setSubscription(subscriptionState);
     } catch (readError) {
       setError(describeWalletError(readError));
     } finally {
@@ -290,7 +290,7 @@ export default function Subscriptions() {
       setError("Load the subscription first.");
       return;
     }
-    if (!deployment.subscriptions || !deployment.token) {
+    if (!deployment.escrow || !deployment.token) {
       setError("Contract addresses are not configured for this network.");
       return;
     }
@@ -299,8 +299,8 @@ export default function Subscriptions() {
     try {
       const { provider: activeProvider, account: activeAccount } = await ensureWallet();
       const manager = new Contract(
-        deployment.subscriptions,
-        SUBSCRIPTION_ABI,
+        deployment.escrow,
+        ESCROW_ABI,
         await signerFor(activeProvider, activeAccount)
       );
 
@@ -312,7 +312,7 @@ export default function Subscriptions() {
           setBusy(false);
           return;
         }
-        await approveToken(activeProvider, deployment.token, activeAccount, deployment.subscriptions, parsed.data, 2);
+        await approveToken(activeProvider, deployment.token, activeAccount, deployment.escrow, parsed.data, 2);
         tx = await manager.topUp(subId.trim(), parseUnits(parsed.data, 2));
       } else {
         tx = await manager[action](subId.trim());
@@ -321,8 +321,8 @@ export default function Subscriptions() {
       const receipt = await tx.wait();
       setActionTx(receipt.hash);
       setNotice(`${action} confirmed on ${NETWORKS[chain].shortName}.`);
-      const refreshed = await readContractSubscription(activeProvider, deployment.subscriptions, subId.trim());
-      setSubscription(refreshed);
+      const refreshedState = await readContractSubscription(activeProvider, deployment.escrow, subId.trim());
+      setSubscription(refreshedState);
     } catch (actionError) {
       setError(describeWalletError(actionError));
     } finally {
