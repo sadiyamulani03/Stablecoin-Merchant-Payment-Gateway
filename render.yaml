@@ -27,26 +27,14 @@ services:
       - key: WEBHOOK_SECRET
         generateValue: true
       - key: DEFAULT_CHAIN
-        value: adi-testnet
+        value: polygon-amoy
       - key: FRONTEND_URL
-        sync: false
-      - key: ADI_TESTNET_RPC_URL
         sync: false
       - key: POLYGON_AMOY_RPC_URL
         sync: false
-      - key: ADI_TESTNET_TOKEN_ADDRESS
-        value: 0x06289d9c452369abcb9bc1b5d6adf80982c5679c
-      - key: ADI_TESTNET_PAYMENT_ROUTER_ADDRESS
-        value: 0x18108f9e50159200782294c54186a4c67cf2af54
-      - key: ADI_TESTNET_SUBSCRIPTION_MANAGER_ADDRESS
-        value: 0xe89c39ab06f0290caf555259ed8ae65c40e7acee
       - key: POLYGON_AMOY_TOKEN_ADDRESS
         value: 0x06289D9c452369abcb9bc1b5D6Adf80982C5679C
-      - key: POLYGON_AMOY_PAYMENT_ROUTER_ADDRESS
-        value: 0x18108f9E50159200782294c54186a4c67cF2Af54
-      - key: POLYGON_AMOY_SUBSCRIPTION_MANAGER_ADDRESS
-        value: 0xE89c39aB06F0290CAf555259ed8aE65C40E7AcEE
-      - key: ADI_TESTNET_PRIVATE_KEY
-        sync: false
+      - key: POLYGON_AMOY_ESCROW_ADDRESS
+        value: 0x1774e09397f5f5c258E695c691A309bFf42c906d
       - key: POLYGON_AMOY_PRIVATE_KEY
         sync: false
