@@ -16,25 +16,26 @@ describe("amount formatting", () => {
 
 describe("deal status mapping", () => {
   it("maps escrow deal status codes", () => {
-    expect(dealStatusMeta(0).label).toBe("Not found");
-    expect(dealStatusMeta(1).label).toBe("Open");
-    expect(dealStatusMeta(2).label).toBe("Funded");
-    expect(dealStatusMeta(3).label).toBe("Shipped");
-    expect(dealStatusMeta(4).label).toBe("Approved");
-    expect(dealStatusMeta(5).label).toBe("Claimed");
-    expect(dealStatusMeta(6).label).toBe("Reclaimed");
-    expect(dealStatusMeta(7).label).toBe("Disputed");
-    expect(dealStatusMeta(8).label).toBe("Resolved");
-    expect(dealStatusMeta(9).label).toBe("Cancelled");
+    expect(dealStatusMeta(0).label).toBe("Unfunded");
+    expect(dealStatusMeta(1).label).toBe("Funded");
+    expect(dealStatusMeta(2).label).toBe("Shipped");
+    expect(dealStatusMeta(3).label).toBe("Approved");
+    expect(dealStatusMeta(4).label).toBe("Claimed");
+    expect(dealStatusMeta(5).label).toBe("Reclaimed");
+    expect(dealStatusMeta(6).label).toBe("Disputed");
+    expect(dealStatusMeta(7).label).toBe("Resolved");
+    expect(dealStatusMeta(8).label).toBe("Cancelled");
+    expect(dealStatusMeta(9).label).toBe("Unknown");
     expect(dealStatusMeta(null).label).toBe("Not found");
     expect(dealStatusMeta("unknown").label).toBe("Unknown");
   });
 
   it("assigns a tone for each deal status", () => {
-    expect(dealStatusMeta(2).tone).toBe("success");
-    expect(dealStatusMeta(1).tone).toBe("pending");
-    expect(dealStatusMeta(7).tone).toBe("danger");
-    expect(dealStatusMeta(9).tone).toBe("neutral");
+    expect(dealStatusMeta(0).tone).toBe("pending");
+    expect(dealStatusMeta(1).tone).toBe("success");
+    expect(dealStatusMeta(2).tone).toBe("info");
+    expect(dealStatusMeta(6).tone).toBe("danger");
+    expect(dealStatusMeta(8).tone).toBe("neutral");
   });
 });
 

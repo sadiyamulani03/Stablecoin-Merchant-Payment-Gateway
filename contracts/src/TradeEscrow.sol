@@ -4,7 +4,7 @@ pragma solidity ^0.8.20;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/security/ReentrancyGuard.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 contract TradeEscrow is Ownable, ReentrancyGuard {
     using SafeERC20 for IERC20;
@@ -81,7 +81,7 @@ contract TradeEscrow is Ownable, ReentrancyGuard {
             exporter: msg.sender,
             importer: importer,
             arbiter: arbiter,
-            amount: amount,
+            amount: 0,
             exportDeadline: exportDeadline,
             disputeWindow: disputeWindow,
             shippedAt: 0,
@@ -209,4 +209,7 @@ contract TradeEscrow is Ownable, ReentrancyGuard {
         emit Unstaked(msg.sender, amount);
     }
 
-    function creditInfo(address expor
+    function creditInfo(address exporter) external view returns (uint256 staked) {
+        return stakes[exporter];
+    }
+}

@@ -71,24 +71,22 @@ export function dealStatusMeta(status: number | string | null | undefined): {
   if (!Number.isFinite(n)) return { label: "Unknown", tone: "neutral" };
   switch (n) {
     case 0:
-      return { label: "Not found", tone: "neutral" };
+      return { label: "Unfunded", tone: "pending" };
     case 1:
-      return { label: "Open", tone: "pending" };
-    case 2:
       return { label: "Funded", tone: "success" };
-    case 3:
+    case 2:
       return { label: "Shipped", tone: "info" };
-    case 4:
+    case 3:
       return { label: "Approved", tone: "success" };
-    case 5:
+    case 4:
       return { label: "Claimed", tone: "success" };
-    case 6:
+    case 5:
       return { label: "Reclaimed", tone: "info" };
-    case 7:
+    case 6:
       return { label: "Disputed", tone: "danger" };
-    case 8:
+    case 7:
       return { label: "Resolved", tone: "info" };
-    case 9:
+    case 8:
       return { label: "Cancelled", tone: "neutral" };
     default:
       return { label: "Unknown", tone: "neutral" };

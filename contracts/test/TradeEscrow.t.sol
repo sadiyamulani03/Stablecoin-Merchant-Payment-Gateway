@@ -3,6 +3,7 @@ pragma solidity ^0.8.20;
 
 import {Test} from "forge-std/Test.sol";
 import {TradeEscrow} from "../src/TradeEscrow.sol";
+import {MockDDSC} from "../src/MockDDSC.sol";
 
 contract TradeEscrowTest is Test {
     TradeEscrow escrow;
@@ -12,11 +13,9 @@ contract TradeEscrowTest is Test {
     address tokenOwner = makeAddr("tokenOwner");
 
     function setUp() public {
-        vm.startBroadcast(exporter);
-        escrow = new TradeEscrow(makeAddr("token"));
-        vm.stopBroadcast();
-        vm.prank(tokenOwner);
-        escrow.transferOwnership(exporter);
+        MockDDSC token = new MockDDSC();
+        escrow = new TradeEscrow(address(token));
+        token.mint(address(escrow), 1000);
     }
 
     function test_OpenDealReturnsDealId() public {
@@ -26,10 +25,9 @@ contract TradeEscrowTest is Test {
 
     function test_FundDeal() public {
         bytes32 dealId = escrow.openDeal(importer, 1000, 30 days, 7 days, arbiter);
-        vm.deal(importer, 1000);
         escrow.fund(dealId);
-        (,, uint96 amount,, uint8 status,) = escrow.getDeal(dealId);
-        assertEq(uint256(amount), 1000);
-        assertEq(uint256(status), 2);
+        TradeEscrow.Deal memory d = escrow.getDeal(dealId);
+        assertEq(uint256(d.amount), 1000);
+        assertEq(uint256(d.status), 1);
     }
 }

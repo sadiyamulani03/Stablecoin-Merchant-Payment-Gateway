@@ -2,6 +2,7 @@
 pragma solidity ^0.8.20;
 
 import {Script} from "forge-std/Script.sol";
+import {console} from "forge-std/console.sol";
 import {TradeEscrow} from "../src/TradeEscrow.sol";
 
 contract DeployEscrow is Script {
@@ -11,6 +12,6 @@ contract DeployEscrow is Script {
         vm.startBroadcast(deployerPrivateKey);
         TradeEscrow escrow = new TradeEscrow(tokenAddress);
         vm.stopBroadcast();
-        console.log("TradeEscrow deployed at:", escrow.address());
+        console.log("TradeEscrow deployed at:", address(escrow));
     }
 }
