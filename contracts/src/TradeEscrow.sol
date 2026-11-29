@@ -67,6 +67,9 @@ contract TradeEscrow is Ownable, ReentrancyGuard {
         uint64 disputeWindow,
         address arbiter
     ) external returns (bytes32 dealId) {
+        require(importer != address(0), "Importer required");
+        require(amount > 0, "Amount required");
+        require(exportDeadline > block.timestamp, "Deadline must be in the future");
         dealId = keccak256(
             abi.encodePacked(
                 msg.sender,
@@ -77,11 +80,12 @@ contract TradeEscrow is Ownable, ReentrancyGuard {
                 arbiter
             )
         );
+        require(deals[dealId].exporter == address(0), "Deal exists");
         deals[dealId] = Deal({
             exporter: msg.sender,
             importer: importer,
             arbiter: arbiter,
-            amount: 0,
+            amount: amount,
             exportDeadline: exportDeadline,
             disputeWindow: disputeWindow,
             shippedAt: 0,
@@ -97,10 +101,10 @@ contract TradeEscrow is Ownable, ReentrancyGuard {
 
     function fund(bytes32 dealId) external nonReentrant {
         Deal storage d = deals[dealId];
-        require(d.exporter == msg.sender || d.importer == msg.sender, "Not participant");
+        require(msg.sender == d.importer, "Only importer");
         require(d.status == uint8(Status.Unfunded), "Not unfunded");
         require(block.timestamp < d.exportDeadline, "Expired");
-        d.amount += uint96(token.balanceOf(address(this)));
+        token.safeTransferFrom(msg.sender, address(this), d.amount);
         d.status = uint8(Status.Funded);
         emit DealFunded(dealId, msg.sender);
     }
