@@ -86,8 +86,11 @@ export default function Login() {
             throw new Error("Unable to obtain a Privy access token. Try signing in again.");
           }
           if (!identity) {
+            // Privy only issues an identity token when the app has "Return user data in an
+            // identity token" enabled (User management > Authentication > Advanced), so the
+            // SDK reports null forever and signing in again cannot help.
             throw new Error(
-              "Privy did not provide an identity token. Sign out and sign in with Google again."
+              "Privy did not return an identity token. In the Privy dashboard open User management > Authentication > Advanced and enable \"Return user data in an identity token\", then sign out and sign in with Google again."
             );
           }
 
