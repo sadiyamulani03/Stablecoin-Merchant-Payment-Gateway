@@ -25,7 +25,7 @@ The Stablecoin Merchant Payment Gateway is a single-chain escrow product on Poly
 │  (Fastify, TypeScript, ethers.js v6, MySQL 8 + Prisma ORM)               │
 │                                                                         │
 │  Authentication:  JWT via @fastify/jwt                                  │
-│  Embedded wallet: Privy (Google sign-in → embedded Polygon Amoy wallet) │
+│  Wallet sign-in:   Reown AppKit (Google/email → Polygon Amoy wallet)    │
 │  Validation:      Zod schemas                                           │
 │  Database:        MySQL 8 (Prisma) (Merchant, WebhookEvent)            │
 │  Blockchain:      ethers.js v6 (JsonRpcProvider, Wallet, Contract)     │
@@ -33,7 +33,6 @@ The Stablecoin Merchant Payment Gateway is a single-chain escrow product on Poly
 │  Routes:                                                                    │
 │  POST /api/merchants/onboard    - Register merchant + JWT              │
 │  POST /api/auth/login           - Merchant login + JWT                 │
-│  POST /api/auth/privy/verify    - Verify Privy embedded wallet (auth)  │
 │  GET  /api/merchants/:id        - Merchant profile (auth)              │
 │  GET  /api/escrow/:dealId       - Get on-chain deal status (auth)      │
 │  POST /api/webhooks/chain       - HMAC-authenticated escrow webhook     │
@@ -97,7 +96,7 @@ The Stablecoin Merchant Payment Gateway is a single-chain escrow product on Poly
 
 - JWT authentication for all merchant mutation endpoints
 - Merchant ID ownership verification on all merchant-scoped resources
-- Privy embedded wallet verification ties the Google sign-in identity to the on-chain wallet
+- Wallet sign-in (Reown AppKit) is a client-side session; deal state is always read from the chain
 - Webhook HMAC-SHA256 with timing-safe comparison
 - Webhook replay protection via unique eventId persistence
 - On-chain verification: deal status never set from frontend claims
