@@ -26,7 +26,7 @@ WEBHOOK_SECRET=a-long-random-secret
 DATABASE_URL="mysql://USER:PASSWORD@HOST:3306/stablecoin_gateway"
 
 # Optional: RPC URL (default provided)
-POLYGON_AMOY_RPC_URL=https://rpc-amoy.polygon.technology/
+POLYGON_AMOY_RPC_URL=https://polygon-amoy.drpc.org
 ```
 
 Security rules for this step:

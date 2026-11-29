@@ -55,7 +55,7 @@ A full-stack application with:
 
 | Network | Chain ID | Hex | RPC | Explorer |
 |---------|----------|-----|-----|----------|
-| Polygon Amoy | 80002 | 0x13882 | https://rpc-amoy.polygon.technology/ | https://amoy.polygonscan.com/ |
+| Polygon Amoy | 80002 | 0x13882 | https://polygon-amoy.drpc.org | https://amoy.polygonscan.com/ |
 
 ## Smart Contract Design
 

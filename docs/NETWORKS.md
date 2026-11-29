@@ -3,7 +3,7 @@
 ## Polygon Amoy
 
 - Chain ID: 80002
-- RPC: https://rpc-amoy.polygon.technology/
+- RPC: https://polygon-amoy.drpc.org (the former `rpc-amoy.polygon.technology` host no longer resolves)
 - Native token: POL (wallets/docs may still label old faucet balances MATIC)
 - Explorer: https://amoy.polygonscan.com/
 - Faucet: https://faucet.polygon.technology/

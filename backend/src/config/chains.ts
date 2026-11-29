@@ -5,7 +5,7 @@ dotenv.config();
 export const CHAINS = {
   "polygon-amoy": {
     key: "polygon-amoy", name: "Polygon Amoy", chainId: 80002,
-    rpcUrl: process.env.POLYGON_AMOY_RPC_URL || "https://rpc-amoy.polygon.technology/",
+    rpcUrl: process.env.POLYGON_AMOY_RPC_URL || "https://polygon-amoy.drpc.org",
     explorer: "https://amoy.polygonscan.com/", nativeCurrency: "POL",
     tokenAddress: process.env.POLYGON_AMOY_TOKEN_ADDRESS || "",
     escrowAddress: process.env.POLYGON_AMOY_ESCROW_ADDRESS || "",
