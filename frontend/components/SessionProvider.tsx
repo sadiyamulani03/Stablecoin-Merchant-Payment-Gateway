@@ -41,6 +41,11 @@ function getServerSnapshot(): Session | null {
   return null;
 }
 
+/// After hydration React keeps the server snapshot when both sides are null, so a signed-out
+/// browser would never re-render and could never learn that its session had been resolved.
+const getIsClient = () => true;
+const getIsServer = () => false;
+
 type SessionContextValue = {
   session: Session | null;
   isAuthenticated: boolean;
@@ -53,6 +58,7 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const session = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const hydrated = useSyncExternalStore(subscribe, getIsClient, getIsServer);
 
   const signIn = useCallback<SessionContextValue["signIn"]>((input) => {
     const saved = saveSession(input);
@@ -76,11 +82,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     () => ({
       session,
       isAuthenticated: Boolean(session?.token),
-      isResolved: typeof window !== "undefined" && initialized,
+      isResolved: hydrated,
       signIn,
       signOut
     }),
-    [session, signIn, signOut]
+    [hydrated, session, signIn, signOut]
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
