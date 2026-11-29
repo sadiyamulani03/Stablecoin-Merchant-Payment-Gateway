@@ -15,7 +15,6 @@ import {
   ESCROW_ADDRESS,
   ESCROW_DEPLOYED,
   NETWORKS,
-  TOKEN_DECIMALS,
   TOKEN_SYMBOL
 } from "../../lib/config";
 import {
@@ -27,6 +26,7 @@ import {
   markShipped,
   openDeal,
   readEscrowDeal,
+  readTokenDecimals,
   reclaimIfNotShipped,
   resolveTimeout,
   signResolution,
@@ -81,12 +81,29 @@ function EscrowWorkspace({ wallet, walletError, connecting, onConnect }: Workspa
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState<Message | null>(null);
   const [txHash, setTxHash] = useState("");
+  const [tokenDecimals, setTokenDecimals] = useState<number | null>(null);
 
   const status = dealStatusMeta(deal?.status);
 
   const signerForWallet = useCallback(async (): Promise<Signer> => {
     if (!wallet) throw new Error("Connect a wallet first.");
     return signerFor(wallet.provider, wallet.account);
+  }, [wallet]);
+
+  // Read from the token contract so the copy matches whatever scale the deployment uses.
+  useEffect(() => {
+    if (!wallet) return;
+    let cancelled = false;
+    readTokenDecimals(CHAIN, wallet.provider)
+      .then((value) => {
+        if (!cancelled) setTokenDecimals(value);
+      })
+      .catch(() => {
+        if (!cancelled) setTokenDecimals(null);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [wallet]);
 
   // openDeal rejects a zero amount, so an all-zero deal means it does not exist.
@@ -295,7 +312,8 @@ function EscrowWorkspace({ wallet, walletError, connecting, onConnect }: Workspa
             <h2 style={{ fontSize: 17, marginBottom: 4 }}>Open a deal</h2>
             <p className="small muted" style={{ marginBottom: 14 }}>
               Runs as the exporter: the connected wallet becomes the seller. Amounts are in{" "}
-              {TOKEN_SYMBOL} ({TOKEN_DECIMALS} decimals).
+              {TOKEN_SYMBOL}
+              {wallet && tokenDecimals !== null ? ` (${tokenDecimals} decimals)` : ""}.
             </p>
             <form className="form" onSubmit={submitOpen} noValidate>
               <Field label="Importer address" htmlFor="importer" hint="The buyer that funds the escrow.">
@@ -400,7 +418,7 @@ function EscrowWorkspace({ wallet, walletError, connecting, onConnect }: Workspa
                 items={[
                   {
                     label: "Amount",
-                    value: `${formatUnitsSafe(deal.amount, TOKEN_DECIMALS)} ${TOKEN_SYMBOL}`
+                    value: `${formatUnitsSafe(deal.amount, deal.tokenDecimals)} ${TOKEN_SYMBOL}`
                   },
                   {
                     label: "Exporter",
@@ -444,7 +462,7 @@ function EscrowWorkspace({ wallet, walletError, connecting, onConnect }: Workspa
                   { label: "Resolution", value: `${deal.resolutionBps} bps` },
                   {
                     label: "Escrow balance",
-                    value: `${formatUnitsSafe(deal.tokenBalance, TOKEN_DECIMALS)} ${TOKEN_SYMBOL}`
+                    value: `${formatUnitsSafe(deal.tokenBalance, deal.tokenDecimals)} ${TOKEN_SYMBOL}`
                   }
                 ]}
               />

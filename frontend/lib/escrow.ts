@@ -5,7 +5,6 @@ import {
   DEPLOYMENTS,
   ESCROW_ABI,
   TOKEN_ABI,
-  TOKEN_DECIMALS,
   type ChainKey
 } from "./config";
 
@@ -27,6 +26,8 @@ export type EscrowDeal = {
   exporterSigned: boolean;
   status: number;
   tokenBalance: bigint;
+  /// Read from the token contract, so amounts are never scaled by an assumed 2 or 6.
+  tokenDecimals: number;
   exporterAddress: string;
   importerAddress: string;
   arbiterAddress: string;
@@ -40,6 +41,28 @@ function escrowFor(chainKey: ChainKey, runner: ContractRunner): Contract {
     throw new Error(`No escrow deployment for chain ${chainKey}`);
   }
   return new Contract(address, ESCROW_ABI, runner);
+}
+
+const tokenDecimalsCache = new Map<string, number>();
+
+/// Amounts are stored as raw base units, so their human value depends entirely on the token's own
+/// scale. Decimals are read from the contract (and cached per address) instead of being assumed.
+export async function readTokenDecimals(
+  chainKey: ChainKey,
+  runner: ContractRunner
+): Promise<number> {
+  const address = DEPLOYMENTS[chainKey].token;
+  if (!address) {
+    throw new Error(`No token deployment for chain ${chainKey}`);
+  }
+  const cached = tokenDecimalsCache.get(address);
+  if (cached !== undefined) return cached;
+  const decimals = Number(await new Contract(address, TOKEN_ABI, runner).decimals());
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) {
+    throw new Error(`The token at ${address} reported unexpected decimals (${decimals}).`);
+  }
+  tokenDecimalsCache.set(address, decimals);
+  return decimals;
 }
 
 /// The contract stores and compares an absolute Unix timestamp, so a human-facing
@@ -93,11 +116,14 @@ export async function readEscrowDeal(
   const deployment = DEPLOYMENTS[DEFAULT_CHAIN];
   const escrow = escrowFor(DEFAULT_CHAIN, provider);
   const deal = await escrow.getDeal(dealIdOrHash);
-  const tokenBalance = deployment.token
-    ? ((await new Contract(deployment.token, TOKEN_ABI, provider).balanceOf(
-        deployment.escrow
-      )) as bigint)
-    : BigInt(0);
+  const [tokenDecimals, tokenBalance] = await Promise.all([
+    readTokenDecimals(DEFAULT_CHAIN, provider),
+    deployment.token
+      ? (new Contract(deployment.token, TOKEN_ABI, provider).balanceOf(
+          deployment.escrow
+        ) as Promise<bigint>)
+      : Promise.resolve(BigInt(0))
+  ]);
 
   return {
     dealId: dealIdOrHash,
@@ -117,7 +143,8 @@ export async function readEscrowDeal(
     importerSigned: deal.importerSigned,
     exporterSigned: deal.exporterSigned,
     status: deal.status.toNumber(),
-    tokenBalance
+    tokenBalance,
+    tokenDecimals
   };
 }
 
@@ -135,7 +162,7 @@ export async function openDeal(
   const escrow = escrowFor(chainKey, signer);
   const tx = await escrow.openDeal(
     params.importer,
-    parseUnits(params.amount, TOKEN_DECIMALS),
+    parseUnits(params.amount, await readTokenDecimals(chainKey, signer)),
     deadlineFromDays(params.exportDeadlineDays),
     windowFromDays(params.disputeWindowDays),
     params.arbiter
@@ -261,7 +288,8 @@ export async function stake(
   chainKey: ChainKey,
   amount: string
 ): Promise<string> {
-  const tx = await escrowFor(chainKey, signer).stake(parseUnits(amount, TOKEN_DECIMALS));
+  const decimals = await readTokenDecimals(chainKey, signer);
+  const tx = await escrowFor(chainKey, signer).stake(parseUnits(amount, decimals));
   await tx.wait();
   return tx.hash;
 }
@@ -271,7 +299,8 @@ export async function unstake(
   chainKey: ChainKey,
   amount: string
 ): Promise<string> {
-  const tx = await escrowFor(chainKey, signer).unstake(parseUnits(amount, TOKEN_DECIMALS));
+  const decimals = await readTokenDecimals(chainKey, signer);
+  const tx = await escrowFor(chainKey, signer).unstake(parseUnits(amount, decimals));
   await tx.wait();
   return tx.hash;
 }

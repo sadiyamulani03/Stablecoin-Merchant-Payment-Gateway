@@ -31,7 +31,6 @@ export function getChain(search: string | null): ChainKey {
 }
 
 export const TOKEN_SYMBOL = "USDC";
-export const TOKEN_DECIMALS = 2;
 
 export const TOKEN_ABI = [
   "function approve(address spender,uint256 amount) returns (bool)",
