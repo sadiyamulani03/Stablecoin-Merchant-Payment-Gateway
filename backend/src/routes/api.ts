@@ -1,26 +1,10 @@
 import type {FastifyInstance} from "fastify";
 import {z} from "zod";
 import bcrypt from "bcryptjs";
-import {isAddress} from "ethers";
+import {isAddress, ZeroAddress} from "ethers";
 import {prisma, isDbConnected} from "../lib/prisma.js";
 import {getChain} from "../config/chains.js";
 import {getOnchainDeal} from "../services/chain.js";
-
-type DealView = {
-  exporter: string;
-  importer: string;
-  arbiter: string;
-  amount: string;
-  exportDeadline: number;
-  disputeWindow: number;
-  shippedAt: number;
-  disputedAt: number;
-  resolutionBps: number;
-  votes: number;
-  importerSigned: boolean;
-  exporterSigned: boolean;
-  status: number;
-};
 
 function requireDb(req:any,reply:any,done:any){
   if(!isDbConnected()){
@@ -99,31 +83,22 @@ export async function registerRoutes(app:FastifyInstance){
     const chain=getChain(chainKey);
     if(!chain.escrowAddress)
       return reply.code(503).send({error:"Escrow contract not configured for this chain."});
-    let deal:DealView;
+    const dealId=String(request.params.dealId);
+    if(!/^0x[0-9a-fA-F]{64}$/.test(dealId))
+      return reply.code(400).send({error:"dealId must be a 32-byte hex string.",code:"INVALID_DEAL_ID"});
+
+    let deal:Awaited<ReturnType<typeof getOnchainDeal>>;
     try{
-      deal=await getOnchainDeal(chainKey,request.params.dealId);
+      deal=await getOnchainDeal(chainKey,dealId);
     }catch(error:unknown){
-      if(!(error instanceof Error)||error.message!=="missing"){
-        const errMsg=error instanceof Error?error.message:String(error);
-        app.log.error("getOnchainDeal failed: %s",errMsg);
-      }
-      deal={
-        exporter:"",
-        importer:"",
-        arbiter:"",
-        amount:"0.00",
-        exportDeadline:0,
-        disputeWindow:0,
-        shippedAt:0,
-        disputedAt:0,
-        resolutionBps:0,
-        votes:0,
-        importerSigned:false,
-        exporterSigned:false,
-        status:0
-      };
+      app.log.error("getOnchainDeal failed: %s",error instanceof Error?error.message:String(error));
+      return reply.code(502).send({error:"Chain RPC unavailable; deal status is unknown.",code:"CHAIN_UNAVAILABLE"});
     }
-    return {dealId:request.params.dealId,...deal};
+    // getDeal does not revert for an unknown id: it returns a zeroed struct. A zero exporter is
+    // therefore the on-chain "no such deal" signal, and it must not be served as a real deal.
+    if(!deal.exporter || deal.exporter===ZeroAddress)
+      return reply.code(404).send({error:"Deal not found on chain.",code:"DEAL_NOT_FOUND"});
+    return {dealId,...deal};
   });
 
   app.get("/api/analytics/summary",{preHandler:[app.authenticate,requireDb]},async(request:any,reply)=>{

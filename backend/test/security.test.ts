@@ -300,6 +300,26 @@ describe("backend security regression",()=>{
   });
 
   describe("on-chain verification requirements",()=>{
+    const DEAL_ID=`0x${"ab".repeat(32)}`;
+
+    function zeroedDeal(){
+      return {
+        exporter:"",
+        importer:"",
+        arbiter:"",
+        amount:"0.00",
+        exportDeadline:0,
+        disputeWindow:0,
+        shippedAt:0,
+        disputedAt:0,
+        resolutionBps:0,
+        votes:0,
+        importerSigned:false,
+        exporterSigned:false,
+        status:0
+      };
+    }
+
     it("escrow deal status reflects on-chain status, not frontend-provided data",async()=>{
       merchantMock.findUnique.mockResolvedValue({id:"merchant-1",walletAddress:"0xabc"});
       getOnchainDealMock.mockResolvedValue({
@@ -319,7 +339,7 @@ describe("backend security regression",()=>{
       });
       const res=await app.inject({
         method:"GET",
-        url:"/api/escrow/0xdeal",
+        url:`/api/escrow/${DEAL_ID}`,
         headers:{authorization:"Bearer valid-token"},
       });
       expect(res.statusCode).toBe(200);
@@ -327,31 +347,60 @@ describe("backend security regression",()=>{
       expect(body.status).toBe(2);
     });
 
-    it("failed/non-existent on-chain escrow deal is not reported as funded",async()=>{
+    it("returns 404 for a deal the contract has never seen",async()=>{
       merchantMock.findUnique.mockResolvedValue({id:"merchant-1",walletAddress:"0xabc"});
-      vi.doMock("../src/services/chain.js",()=>({
-        getOnchainDeal:getOnchainDealMock
-      }));
-      vi.resetModules();
-      const {registerRoutes}=await import("../src/routes/api.js");
-      const testApp2=Fastify({logger:false});
-      testApp2.decorate("authenticate",async(request:any,reply:any)=>{
-        const auth=request.headers.authorization||"";
-        if(!auth.startsWith("Bearer "))
-          return reply.code(401).send({error:"Unauthorized"});
-        const token=auth.substring(7);
-        if(token==="invalid-token"||token==="expired-token")
-          return reply.code(401).send({error:"Unauthorized"});
-        request.user={merchantId:"merchant-1",email:"a@b.c"};
+      getOnchainDealMock.mockResolvedValue(zeroedDeal());
+      const res=await app.inject({
+        method:"GET",
+        url:`/api/escrow/${DEAL_ID}`,
+        headers:{authorization:"Bearer valid-token"},
       });
-      registerRoutes(testApp2);
+      expect(res.statusCode).toBe(404);
+      const body=JSON.parse(res.body);
+      expect(body.code).toBe("DEAL_NOT_FOUND");
+      expect(body.status).toBeUndefined();
+      expect(body.amount).toBeUndefined();
+    });
+
+    it("returns 404 for the zero-address struct getDeal yields for an unknown id",async()=>{
+      merchantMock.findUnique.mockResolvedValue({id:"merchant-1",walletAddress:"0xabc"});
+      getOnchainDealMock.mockResolvedValue({
+        ...zeroedDeal(),
+        exporter:"0x0000000000000000000000000000000000000000",
+      });
+      const res=await app.inject({
+        method:"GET",
+        url:`/api/escrow/${DEAL_ID}`,
+        headers:{authorization:"Bearer valid-token"},
+      });
+      expect(res.statusCode).toBe(404);
+      expect(JSON.parse(res.body).code).toBe("DEAL_NOT_FOUND");
+    });
+
+    it("returns 502 instead of a fabricated deal when the RPC read fails",async()=>{
+      merchantMock.findUnique.mockResolvedValue({id:"merchant-1",walletAddress:"0xabc"});
       getOnchainDealMock.mockRejectedValue(new Error("missing"));
-      const res=await testApp2.inject({
+      const res=await app.inject({
+        method:"GET",
+        url:`/api/escrow/${DEAL_ID}`,
+        headers:{authorization:"Bearer valid-token"},
+      });
+      expect(res.statusCode).toBe(502);
+      const body=JSON.parse(res.body);
+      expect(body.code).toBe("CHAIN_UNAVAILABLE");
+      expect(body.status).toBeUndefined();
+    });
+
+    it("rejects a malformed dealId without reading the chain",async()=>{
+      merchantMock.findUnique.mockResolvedValue({id:"merchant-1",walletAddress:"0xabc"});
+      const res=await app.inject({
         method:"GET",
         url:"/api/escrow/0xdeal",
         headers:{authorization:"Bearer valid-token"},
       });
-      expect(res.statusCode).toBe(200);
+      expect(res.statusCode).toBe(400);
+      expect(JSON.parse(res.body).code).toBe("INVALID_DEAL_ID");
+      expect(getOnchainDealMock).not.toHaveBeenCalled();
     });
   });
 });

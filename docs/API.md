@@ -129,7 +129,7 @@ Get an on-chain escrow deal with independent RPC verification.
 }
 ```
 
-**Errors:** 401 (unauthenticated), 403 (forbidden), 404 (deal not found), 503 (escrow contract not configured)
+**Errors:** 400 (malformed `dealId`), 401 (unauthenticated), 404 (deal not found on chain), 502 (RPC read failed - deal status unknown), 503 (escrow contract not configured). A failure is never answered with a zeroed deal.
 
 **Security:** Deal status is always verified against the TradeEscrow contract via RPC. Frontend-provided status is never trusted.
 
