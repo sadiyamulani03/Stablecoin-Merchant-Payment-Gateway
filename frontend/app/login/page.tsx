@@ -10,7 +10,7 @@ import { apiFetch, ApiError } from "../../lib/api";
 import type { AuthResponse } from "../../lib/types";
 import { loginSchema, zodFieldErrors, type FieldErrors } from "../../lib/validation";
 import { usePrivy, useIdentityToken, useWallets, useCreateWallet } from "@privy-io/react-auth";
-import { isPrivyConfigured, readPersistedIdentityToken } from "../../lib/privy";
+import { isPrivyConfigured } from "../../lib/privy";
 import { findEmbeddedEthereumWallet } from "../../lib/privy";
 import { saveWalletSession } from "../../lib/auth";
 
@@ -71,17 +71,15 @@ export default function Login() {
           const walletAddress = embeddedWallet.address;
 
           // /api/auth/privy/verify needs both the access token and the identity token.
-          // Both can lag the `authenticated` flag, and the identity token is missing
-          // entirely when the SDK restores a session from storage, so poll for them and
-          // accept the persisted copy of the identity token.
-          const currentIdentity = () => identityTokenRef.current ?? readPersistedIdentityToken();
+          // Both can lag the `authenticated` flag, so poll the ref (not the value captured
+          // when this effect started) until they are available.
           const tokenDeadline = Date.now() + 20000;
           let token = await getAccessToken();
-          let identity = currentIdentity();
+          let identity = identityTokenRef.current;
           while ((!token || !identity) && Date.now() < tokenDeadline) {
             await new Promise((resolve) => setTimeout(resolve, 100));
             token = await getAccessToken();
-            identity = currentIdentity();
+            identity = identityTokenRef.current;
           }
 
           if (!token) {

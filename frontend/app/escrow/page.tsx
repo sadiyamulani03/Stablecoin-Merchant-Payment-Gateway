@@ -1,10 +1,13 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
 import { BrowserProvider, isAddress, type Signer } from "ethers";
 import { useWallets } from "@privy-io/react-auth";
 import Shell from "../../components/Shell";
-import { Alert, Badge, Card, Field, KeyValue } from "../../components/ui";
+import { useSession } from "../../components/SessionProvider";
+import { Alert, Badge, Card, Field, KeyValue, SkeletonLines } from "../../components/ui";
+import { getWalletSession } from "../../lib/auth";
 import {
   DEFAULT_CHAIN,
   DEPLOYMENTS,
@@ -700,6 +703,44 @@ function PrivyWalletEscrow() {
   );
 }
 
+const subscribeToStorage = () => () => {};
+
+/// A merchant is signed in with a merchant session (email/password) or, after Google
+/// sign-in, with a Privy wallet session. Nothing on this page is usable without one.
+function useSignedIn(): { signedIn: boolean; isResolved: boolean } {
+  const { session, isResolved } = useSession();
+  const walletAddress = useSyncExternalStore(
+    subscribeToStorage,
+    () => getWalletSession()?.address ?? null,
+    () => null
+  );
+  return { signedIn: Boolean(session || walletAddress), isResolved };
+}
+
 export default function EscrowPage() {
+  const router = useRouter();
+  const { signedIn, isResolved } = useSignedIn();
+
+  useEffect(() => {
+    if (isResolved && !signedIn) router.replace("/login");
+  }, [isResolved, router, signedIn]);
+
+  if (!isResolved || !signedIn) {
+    return (
+      <Shell>
+        <div className="pagehead">
+          <div>
+            <div className="eyebrow">Export escrow · Polygon Amoy</div>
+            <h1>Trade Escrow</h1>
+            <p>Sign in to open and manage escrow deals.</p>
+          </div>
+        </div>
+        <Card>
+          <SkeletonLines count={4} />
+        </Card>
+      </Shell>
+    );
+  }
+
   return isPrivyConfigured() ? <PrivyWalletEscrow /> : <InjectedWalletEscrow />;
 }

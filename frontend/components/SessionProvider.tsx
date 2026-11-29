@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from "react";
-import { clearSession, getSession, saveSession, type Session } from "../lib/auth";
+import { clearSession, clearWalletSession, getSession, saveSession, type Session } from "../lib/auth";
 
 type Listener = () => void;
 
@@ -64,6 +64,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(() => {
     clearSession();
+    // The Privy wallet session is a separate sign-in path; signing out must clear it too,
+    // otherwise a signed-out browser would still look signed in to the gated pages.
+    clearWalletSession();
     initialized = true;
     current = null;
     emit();
