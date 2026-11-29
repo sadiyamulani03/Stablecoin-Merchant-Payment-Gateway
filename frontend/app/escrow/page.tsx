@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { BrowserProvider, isAddress, type Signer } from "ethers";
-import { useWallets } from "@privy-io/react-auth";
+import { useAccount, useSwitchChain } from "wagmi";
+import { useAppKit } from "@reown/appkit/react";
 import Shell from "../../components/Shell";
 import { useSession } from "../../components/SessionProvider";
 import { Alert, Badge, Card, Field, KeyValue, SkeletonLines } from "../../components/ui";
@@ -38,19 +39,18 @@ import {
   formatUnitsSafe,
   shortenAddress
 } from "../../lib/format";
-import { findEmbeddedEthereumWallet, isPrivyConfigured } from "../../lib/privy";
+import { isAppKitConfigured } from "../../lib/appkit";
 import {
   connectAccount,
   describeWalletError,
   ensureChain,
-  getInjectedProvider,
   signerFor,
   type Eip1193Provider
 } from "../../lib/wallet";
 
 const CHAIN = DEFAULT_CHAIN;
 
-type Wallet = { provider: BrowserProvider; account: string; embedded: boolean };
+type Wallet = { provider: BrowserProvider; account: string; walletName: string };
 
 type WorkspaceProps = {
   wallet: Wallet | null;
@@ -86,9 +86,7 @@ function EscrowWorkspace({ wallet, walletError, connecting, onConnect }: Workspa
 
   const signerForWallet = useCallback(async (): Promise<Signer> => {
     if (!wallet) throw new Error("Connect a wallet first.");
-    return wallet.embedded
-      ? wallet.provider.getSigner(wallet.account)
-      : signerFor(wallet.provider, wallet.account);
+    return signerFor(wallet.provider, wallet.account);
   }, [wallet]);
 
   // openDeal rejects a zero amount, so an all-zero deal means it does not exist.
@@ -276,15 +274,15 @@ function EscrowWorkspace({ wallet, walletError, connecting, onConnect }: Workspa
               <KeyValue
                 items={[
                   { label: "Account", value: <span className="mono">{wallet.account}</span> },
-                  { label: "Wallet", value: wallet.embedded ? "Privy embedded" : "Browser wallet" },
+                  { label: "Wallet", value: wallet.walletName },
                   { label: "Network", value: NETWORKS[CHAIN].name }
                 ]}
               />
             ) : (
               <>
                 <p className="small muted" style={{ marginBottom: 12 }}>
-                  Connect the wallet that will open, fund or approve this deal — your embedded wallet or
-                  a browser wallet.
+                  Connect the wallet that will open, fund or approve this deal — the wallet from Google
+                  or email sign-in, or a browser wallet.
                 </p>
                 <button className="btn" type="button" onClick={onConnect} disabled={connecting}>
                   {connecting ? "Connecting…" : "Connect wallet"}
@@ -650,7 +648,7 @@ function InjectedWalletEscrow() {
   const acquire = useCallback(async (): Promise<Wallet> => {
     const { provider, account } = await connectAccount();
     await ensureChain(provider, CHAIN);
-    return { provider, account, embedded: false };
+    return { provider, account, walletName: "Browser wallet" };
   }, []);
 
   return (
@@ -663,50 +661,50 @@ function InjectedWalletEscrow() {
   );
 }
 
-function PrivyWalletEscrow() {
-  const { wallets } = useWallets();
-  const embedded = findEmbeddedEthereumWallet(wallets);
+function AppKitWalletEscrow() {
+  const { open } = useAppKit();
+  const { address, isConnected, connector } = useAccount();
+  const { switchChainAsync } = useSwitchChain();
   const { wallet, walletError, connecting, connect } = useWalletState();
+  const acquiredFor = useRef<string | null>(null);
 
-  const acquire = useCallback(async (): Promise<Wallet> => {
-    if (embedded) {
-      const chainId = NETWORKS[CHAIN].chainId;
-      if (embedded.chainId !== `eip155:${chainId}`) {
-        await embedded.switchChain(chainId);
-      }
-      const ethereum = await embedded.getEthereumProvider();
+  // The AppKit sheet performs the connection itself, so this waits for it and then builds the same
+  // provider/account pair the injected path builds by hand. Reconnecting the same account keeps the
+  // wallet it already acquired; switching accounts re-runs this.
+  useEffect(() => {
+    if (!isConnected || !address || !connector) return;
+    const key = `${connector.id}:${address.toLowerCase()}`;
+    if (acquiredFor.current === key) return;
+    acquiredFor.current = key;
+
+    void connect(async () => {
+      await switchChainAsync({ chainId: NETWORKS[CHAIN].chainId });
+      const ethereum = (await connector.getProvider()) as Eip1193Provider;
       return {
-        provider: new BrowserProvider(ethereum as Eip1193Provider),
-        account: embedded.address,
-        embedded: true
+        provider: new BrowserProvider(ethereum),
+        account: address,
+        walletName: connector.name
       };
-    }
+    });
+  }, [address, connect, connector, isConnected, switchChainAsync]);
 
-    if (!getInjectedProvider()) {
-      throw new Error(
-        "No embedded wallet yet. Sign in with Google to create one, or install a browser wallet."
-      );
-    }
-
-    const { provider, account } = await connectAccount();
-    await ensureChain(provider, CHAIN);
-    return { provider, account, embedded: false };
-  }, [embedded]);
+  // A wallet disconnected in the sheet must not leave the page looking connected.
+  const active = isConnected ? wallet : null;
 
   return (
     <EscrowWorkspace
-      wallet={wallet}
+      wallet={active}
       walletError={walletError}
-      connecting={connecting}
-      onConnect={() => void connect(acquire)}
+      connecting={connecting || (isConnected && !active)}
+      onConnect={() => void open()}
     />
   );
 }
 
 const subscribeToStorage = () => () => {};
 
-/// A merchant is signed in with a merchant session (email/password) or, after Google
-/// sign-in, with a Privy wallet session. Nothing on this page is usable without one.
+/// A merchant is signed in with a merchant session (email/password) or, after Google or email
+/// sign-in, with a wallet session. Nothing on this page is usable without one.
 function useSignedIn(): { signedIn: boolean; isResolved: boolean } {
   const { session, isResolved } = useSession();
   const walletAddress = useSyncExternalStore(
@@ -742,5 +740,5 @@ export default function EscrowPage() {
     );
   }
 
-  return isPrivyConfigured() ? <PrivyWalletEscrow /> : <InjectedWalletEscrow />;
+  return isAppKitConfigured() ? <AppKitWalletEscrow /> : <InjectedWalletEscrow />;
 }

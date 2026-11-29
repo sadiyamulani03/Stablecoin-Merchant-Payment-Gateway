@@ -142,7 +142,8 @@ export function authHeaders(): Record<string, string> {
 export type WalletSession = {
   address: string;
   email: string | null;
-  provider: "privy";
+  // "privy" is only read, so sessions created before the Reown migration keep working.
+  provider: "appkit" | "privy";
 };
 
 const WALLET_ADDRESS_KEY = "gateway_wallet_address";
@@ -164,8 +165,8 @@ export function getWalletSession(): WalletSession | null {
   const address = window.localStorage.getItem(WALLET_ADDRESS_KEY);
   const email = window.localStorage.getItem(WALLET_EMAIL_KEY);
   const provider = window.localStorage.getItem(WALLET_PROVIDER_KEY);
-  if (!address || provider !== "privy") return null;
-  return { address, email: email || null, provider: "privy" };
+  if (!address || (provider !== "appkit" && provider !== "privy")) return null;
+  return { address, email: email || null, provider };
 }
 
 export function clearWalletSession(): void {

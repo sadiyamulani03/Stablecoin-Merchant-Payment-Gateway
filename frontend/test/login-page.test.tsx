@@ -1,36 +1,38 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import React from "react";
 
-// Mock @privy-io/react-auth - static mock objects (factory functions are hoisted,
-// so they can't reference variables declared in this file)
-vi.mock("@privy-io/react-auth", {
-  usePrivy: vi.fn(),
-  useIdentityToken: vi.fn(),
-  useWallets: vi.fn(),
-  useCreateWallet: vi.fn(),
-} as any);
+// Static mocks: factory functions are hoisted, so shared state lives in vi.hoisted.
+const state = vi.hoisted(() => ({ configured: true }));
+const spies = vi.hoisted(() => ({
+  push: vi.fn(),
+  open: vi.fn().mockResolvedValue(undefined),
+  signIn: vi.fn()
+}));
 
-const mockRouterPush = vi.fn();
+vi.mock("wagmi", () => ({ useAccount: vi.fn() }));
+vi.mock("@reown/appkit/react", () => ({ useAppKit: vi.fn() }));
+
+vi.mock("../lib/appkit", () => ({
+  isAppKitConfigured: () => state.configured
+}));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
-    push: mockRouterPush,
+    push: spies.push,
     replace: vi.fn(),
     prefetch: vi.fn(),
     back: vi.fn(),
-    beforePopState: vi.fn(),
+    beforePopState: vi.fn()
   }),
-  usePathname: () => "/login",
+  usePathname: () => "/login"
 }));
 
-// Mock next/link
 vi.mock("next/link", () => ({
-  default: (props: any) => React.createElement("a", props),
+  default: (props: any) => React.createElement("a", props)
 }));
 
-// Mock ../lib/api
 vi.mock("../lib/api", () => ({
   apiFetch: vi.fn(),
   ApiError: class ApiError extends Error {
@@ -39,326 +41,158 @@ vi.mock("../lib/api", () => ({
       super(message);
       this.status = status;
     }
-  },
+  }
 }));
 
-// Mock ../components/SessionProvider
 vi.mock("../components/SessionProvider", () => ({
   useSession: () => ({
     session: null,
     isAuthenticated: false,
-    signIn: vi.fn(),
-    signOut: vi.fn(),
-  }),
+    isResolved: true,
+    signIn: spies.signIn,
+    signOut: vi.fn()
+  })
 }));
 
-// Mock ../lib/auth
-vi.mock("../lib/auth", () => ({
-  saveWalletSession: vi.fn(),
-}));
+vi.mock("../lib/auth", () => ({ saveWalletSession: vi.fn() }));
 
-// Mock ../lib/privy
-vi.mock("../lib/privy", () => ({
-  isPrivyConfigured: () => true,
-  findEmbeddedEthereumWallet: vi.fn(),
-  isEmbeddedEthereumWallet: vi.fn(),
-}));
-
-import { usePrivy, useIdentityToken, useWallets, useCreateWallet } from "@privy-io/react-auth";
+import { useAccount } from "wagmi";
+import { useAppKit } from "@reown/appkit/react";
 import Login from "../app/login/page";
-import { apiFetch } from "../lib/api";
-import { findEmbeddedEthereumWallet } from "../lib/privy";
+import { apiFetch, ApiError } from "../lib/api";
+import { saveWalletSession } from "../lib/auth";
 
-const mockApiFetchFn = vi.mocked(apiFetch);
-const mockFindEmbeddedEthereumWalletFn = vi.mocked(findEmbeddedEthereumWallet);
-const mockUsePrivy = vi.mocked(usePrivy);
-const mockUseIdentityToken = vi.mocked(useIdentityToken);
-const mockUseWallets = vi.mocked(useWallets);
-const mockUseCreateWallet = vi.mocked(useCreateWallet);
+const mockUseAccount = vi.mocked(useAccount);
+const mockUseAppKit = vi.mocked(useAppKit);
+const mockApiFetch = vi.mocked(apiFetch);
+const mockSaveWalletSession = vi.mocked(saveWalletSession);
 
-function renderLogin({
-  authenticated = true,
-  walletsReady = true,
-  embeddedWallet = null,
-  createWalletError = null,
-  getAccessTokenResult = "mock-access-token",
-  apiFetchResult = {},
-  apiFetchError = null,
-}: {
-  authenticated?: boolean;
-  walletsReady?: boolean;
-  embeddedWallet?: any;
-  createWalletError?: Error | null;
-  getAccessTokenResult?: string | null;
-  apiFetchResult?: any;
-  apiFetchError?: Error | null;
-} = {}) {
-  mockUsePrivy.mockReturnValue({
-    login: vi.fn().mockResolvedValue(undefined),
-    authenticated,
-    getAccessToken: vi.fn().mockResolvedValue(getAccessTokenResult),
+const CONNECTED_ADDRESS = "0x1234567890123456789012345678901234567890";
+
+function disconnect() {
+  mockUseAccount.mockReturnValue({
+    address: undefined,
+    isConnected: false,
+    connector: undefined
   } as any);
-  mockUseIdentityToken.mockReturnValue({ identityToken: "mock-identity-token" });
-  mockUseWallets.mockReturnValue({
-    wallets: embeddedWallet ? [embeddedWallet] : [],
-    ready: walletsReady,
-  });
-  if (createWalletError) {
-    mockUseCreateWallet.mockReturnValue({
-      createWallet: vi.fn().mockRejectedValue(createWalletError),
-    });
-  } else {
-    mockUseCreateWallet.mockReturnValue({
-      createWallet: vi.fn().mockResolvedValue(undefined),
-    });
-  }
-  mockFindEmbeddedEthereumWalletFn.mockReturnValue(embeddedWallet);
-  mockApiFetchFn.mockResolvedValue(apiFetchResult);
-  if (apiFetchError) mockApiFetchFn.mockRejectedValue(apiFetchError);
-
-  return { ...render(<Login />), router: { push: mockRouterPush } };
 }
 
-describe("Login page - Privy embedded wallet creation flow", () => {
+function connect(address = CONNECTED_ADDRESS) {
+  mockUseAccount.mockReturnValue({
+    address,
+    isConnected: true,
+    connector: { id: "walletConnect", name: "Reown", getProvider: vi.fn() }
+  } as any);
+}
+
+describe("Login page - wallet sign-in through Reown AppKit", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
-    mockUsePrivy.mockReturnValue({
-      login: vi.fn().mockResolvedValue(undefined),
-      authenticated: true,
-      getAccessToken: vi.fn().mockResolvedValue("mock-access-token"),
-    } as any);
-    mockUseIdentityToken.mockReturnValue({ identityToken: "mock-identity-token" });
-    mockUseCreateWallet.mockReturnValue({
-      createWallet: vi.fn().mockResolvedValue(undefined),
-    });
+    state.configured = true;
+    spies.open.mockResolvedValue(undefined);
+    mockUseAppKit.mockReturnValue({ open: spies.open, close: vi.fn() } as any);
+    disconnect();
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
+  it("offers Google and email sign-in when AppKit is configured", () => {
+    render(<Login />);
+    screen.getByRole("button", { name: "Continue with Google or email" });
   });
 
-  it("does not initiate wallet creation when user is not authenticated", () => {
-    renderLogin({
-      authenticated: false,
-      walletsReady: true,
-      embeddedWallet: null,
-    });
-
-    expect(mockUseCreateWallet().createWallet).not.toHaveBeenCalled();
-    screen.getByText("Continue with Google");
+  it("opens the AppKit wallet sheet when the button is pressed", () => {
+    render(<Login />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Google or email" }));
+    expect(spies.open).toHaveBeenCalledTimes(1);
   });
 
-  it("does not initiate wallet creation when wallets are not ready", () => {
-    renderLogin({
-      authenticated: true,
-      walletsReady: false,
-      embeddedWallet: null,
-    });
-
-    expect(mockUseCreateWallet().createWallet).not.toHaveBeenCalled();
+  it("does not open the sheet while a wallet is already connected", () => {
+    connect();
+    render(<Login />);
+    const button = screen.getByRole("button", {
+      name: "Continue with Google or email"
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(spies.open).not.toHaveBeenCalled();
   });
 
-  it("skips wallet creation when an embedded Ethereum wallet already exists", async () => {
-    const embeddedWallet = {
-      type: "ethereum",
-      address: "0xexistingwallet",
-      walletClientType: "privy",
-      connectorType: "embedded",
-      imported: false,
-      chainId: "eip155:80002",
-    } as any;
+  it("records the wallet session and opens escrow once a wallet connects", async () => {
+    const { rerender } = render(<Login />);
+    expect(mockSaveWalletSession).not.toHaveBeenCalled();
 
-    renderLogin({
-      authenticated: true,
-      walletsReady: true,
-      embeddedWallet,
-    });
-
-    expect(mockUseCreateWallet().createWallet).not.toHaveBeenCalled();
-    await waitFor(() => {
-      expect(mockApiFetchFn).toHaveBeenCalledTimes(1);
-    });
-    expect(mockApiFetchFn).toHaveBeenCalledWith(
-      expect.stringContaining("/api/auth/privy/verify"),
-      expect.objectContaining({
-        method: "POST",
-        headers: expect.objectContaining({
-          Authorization: "Bearer mock-access-token",
-        }),
-        body: JSON.stringify({ idToken: "mock-access-token", identityToken: "mock-identity-token" }),
-      })
-    );
-  });
-
-  it("creates exactly one embedded wallet when none exists", () => {
-    renderLogin({
-      authenticated: true,
-      walletsReady: true,
-      embeddedWallet: null,
-    });
-
-    expect(mockUseCreateWallet().createWallet).toHaveBeenCalledTimes(1);
-    screen.getByText("Creating your embedded wallet…");
-  });
-
-  it("does not create duplicate wallets on rerender while creation is pending", () => {
-    const { rerender } = renderLogin({
-      authenticated: true,
-      walletsReady: true,
-      embeddedWallet: null,
-    });
-
-    expect(mockUseCreateWallet().createWallet).toHaveBeenCalledTimes(1);
-
-    rerender(<Login />);
-
-    expect(mockUseCreateWallet().createWallet).toHaveBeenCalledTimes(1);
-  });
-
-  it("proceeds to backend verification after successful wallet creation", async () => {
-    const { rerender } = renderLogin({
-      authenticated: true,
-      walletsReady: true,
-      embeddedWallet: null,
-    });
-
-    expect(mockUseCreateWallet().createWallet).toHaveBeenCalledTimes(1);
-
-    const newWallet = {
-      type: "ethereum",
-      address: "0xnewwallet",
-      walletClientType: "privy",
-      connectorType: "embedded",
-      imported: false,
-      chainId: "eip155:80002",
-    } as any;
-
-    mockFindEmbeddedEthereumWalletFn.mockReturnValue(newWallet);
+    connect();
     rerender(<Login />);
 
     await waitFor(() => {
-      expect(mockApiFetchFn).toHaveBeenCalledWith(
-        expect.stringContaining("/api/auth/privy/verify"),
-        expect.objectContaining({
-          method: "POST",
-          headers: expect.objectContaining({
-            Authorization: "Bearer mock-access-token",
-          }),
-        })
-      );
+      expect(mockSaveWalletSession).toHaveBeenCalledWith({
+        address: CONNECTED_ADDRESS,
+        email: null,
+        provider: "appkit"
+      });
     });
+    expect(spies.push).toHaveBeenCalledWith("/escrow");
   });
 
-  it("shows error when wallet creation fails", async () => {
-    const createError = new Error("Wallet creation failed");
-    renderLogin({
-      authenticated: true,
-      walletsReady: true,
-      embeddedWallet: null,
-      createWalletError: createError,
-    });
-
-    expect(mockUseCreateWallet().createWallet).toHaveBeenCalledTimes(1);
-
-    await waitFor(() => {
-      const alerts = screen.getAllByRole("alert");
-      expect(alerts.some((a) => /Wallet creation failed/.test(a.textContent || ""))).toBe(true);
-    });
-    expect(mockUseCreateWallet().createWallet).toHaveBeenCalledTimes(1);
-  });
-
-  it("retries wallet creation after failure", async () => {
-    const createError = new Error("Wallet creation failed");
-    renderLogin({
-      authenticated: true,
-      walletsReady: true,
-      embeddedWallet: null,
-      createWalletError: createError,
-    });
-
-    expect(mockUseCreateWallet().createWallet).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getAllByRole("button", { name: "Try again" })[0]);
-
-    expect(mockUseCreateWallet().createWallet).toHaveBeenCalledTimes(2);
-  });
-
-  it("initiates embedded wallet creation when only external wallet exists", () => {
-    const metamaskWallet = {
-      type: "ethereum",
-      address: "0xmetamask",
-      walletClientType: "metamask",
-      connectorType: "injected",
-      imported: false,
-      chainId: "eip155:80002",
-    } as any;
-
-    renderLogin({
-      authenticated: true,
-      walletsReady: true,
-      embeddedWallet: metamaskWallet,
-    });
-    mockFindEmbeddedEthereumWalletFn.mockReturnValue(null);
+  it("hides wallet sign-in but keeps the merchant form when AppKit is not configured", () => {
+    state.configured = false;
     render(<Login />);
 
-    expect(mockFindEmbeddedEthereumWalletFn).toHaveBeenCalledWith([metamaskWallet]);
-    expect(mockUseCreateWallet().createWallet).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Continue with Google or email" })).toBeNull();
+    screen.getByLabelText("Email");
+    screen.getByRole("button", { name: "Sign in" });
   });
 
-  it("posts the identity token when it arrives after sign-in", async () => {
-    const embeddedWallet = {
-      type: "ethereum",
-      address: "0xexistingwallet",
-      walletClientType: "privy",
-      connectorType: "embedded",
-      imported: false,
-      chainId: "eip155:80002",
-    } as any;
-
-    const { rerender } = renderLogin({
-      authenticated: true,
-      walletsReady: true,
-      embeddedWallet,
+  it("signs a merchant in with email and password", async () => {
+    mockApiFetch.mockResolvedValue({
+      token: "merchant-token",
+      merchantId: "42",
+      name: "Aziz Trading"
     });
 
-    // No identity token yet, so verification must not be attempted.
-    expect(mockApiFetchFn).not.toHaveBeenCalled();
-
-    mockUseIdentityToken.mockReturnValue({ identityToken: "late-identity-token" });
-    rerender(<Login />);
+    render(<Login />);
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "merchant@example.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct-horse" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => {
-      expect(mockApiFetchFn).toHaveBeenCalledWith(
-        expect.stringContaining("/api/auth/privy/verify"),
-        expect.objectContaining({
-          body: JSON.stringify({
-            idToken: "mock-access-token",
-            identityToken: "late-identity-token",
-          }),
-        })
-      );
+      expect(mockApiFetch).toHaveBeenCalledWith("/api/auth/login", {
+        method: "POST",
+        body: { email: "merchant@example.com", password: "correct-horse" }
+      });
     });
+    expect(spies.signIn).toHaveBeenCalledWith(
+      expect.objectContaining({ token: "merchant-token", merchantId: "42" })
+    );
+    expect(spies.push).toHaveBeenCalledWith("/escrow");
   });
 
-  it("navigates to escrow after successful verification", async () => {
-    const embeddedWallet = {
-      type: "ethereum",
-      address: "0xexistingwallet",
-      walletClientType: "privy",
-      connectorType: "embedded",
-      imported: false,
-      chainId: "eip155:80002",
-    } as any;
-
-    const { router } = renderLogin({
-      authenticated: true,
-      walletsReady: true,
-      embeddedWallet,
-    });
-    mockApiFetchFn.mockResolvedValue({ walletAddress: embeddedWallet.address });
+  it("does not call the API when the merchant form is invalid", async () => {
+    render(<Login />);
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "not-an-email" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => {
-      expect(router.push).toHaveBeenCalledWith("/escrow");
+      expect(screen.getAllByRole("alert").length).toBeGreaterThan(0);
+    });
+    expect(mockApiFetch).not.toHaveBeenCalled();
+  });
+
+  it("explains a rejected merchant password", async () => {
+    mockApiFetch.mockRejectedValue(new ApiError("Invalid email or password", 401));
+
+    render(<Login />);
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "merchant@example.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("That email and password combination was not recognised.")
+      ).toBeTruthy();
     });
   });
 });

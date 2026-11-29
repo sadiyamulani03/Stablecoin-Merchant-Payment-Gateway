@@ -1,18 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Shell from "../../components/Shell";
+import WalletSignIn from "../../components/WalletSignIn";
 import { Alert, Field } from "../../components/ui";
 import { useSession } from "../../components/SessionProvider";
 import { apiFetch, ApiError } from "../../lib/api";
 import type { AuthResponse } from "../../lib/types";
 import { loginSchema, zodFieldErrors, type FieldErrors } from "../../lib/validation";
-import { usePrivy, useIdentityToken, useWallets, useCreateWallet } from "@privy-io/react-auth";
-import { isPrivyConfigured } from "../../lib/privy";
-import { findEmbeddedEthereumWallet } from "../../lib/privy";
-import { saveWalletSession } from "../../lib/auth";
+import { isAppKitConfigured } from "../../lib/appkit";
 
 function loginErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -24,142 +22,16 @@ function loginErrorMessage(error: unknown): string {
   return "Sign in failed. Try again.";
 }
 
-type VerifyPrivyResponse = {
-  userId: string;
-  email: string | null;
-  walletAddress: string;
-  walletChainType: string | null;
-  walletType: string | null;
-};
-
 export default function Login() {
   const router = useRouter();
   const { signIn } = useSession();
-  const { login, authenticated, getAccessToken } = usePrivy();
-  const { identityToken } = useIdentityToken();
-  const { wallets, ready: walletsReady } = useWallets();
-  const { createWallet: createEmbeddedWallet } = useCreateWallet();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [googleBusy, setGoogleBusy] = useState(false);
-  const [walletStatus, setWalletStatus] = useState<"idle" | "creating" | "ready" | "error">("idle");
-  const privyEnabled = isPrivyConfigured();
-  const embeddedWallet = findEmbeddedEthereumWallet(wallets);
-  const verifying = useRef(false);
-  const creationAttempted = useRef(false);
-  // The effect below polls inside an async closure, so it needs the current token rather
-  // than the value captured on the render that started it.
-  const identityTokenRef = useRef<string | null>(identityToken);
-
-  useEffect(() => {
-    identityTokenRef.current = identityToken;
-  }, [identityToken]);
-
-  useEffect(() => {
-    if (!authenticated || !walletsReady) return;
-
-    if (embeddedWallet) {
-      if (verifying.current) return;
-      verifying.current = true;
-      setWalletStatus("ready");
-      (async () => {
-        try {
-          const walletAddress = embeddedWallet.address;
-
-          // /api/auth/privy/verify needs both the access token and the identity token.
-          // Both can lag the `authenticated` flag, so poll the ref (not the value captured
-          // when this effect started) until they are available.
-          const tokenDeadline = Date.now() + 20000;
-          let token = await getAccessToken();
-          let identity = identityTokenRef.current;
-          while ((!token || !identity) && Date.now() < tokenDeadline) {
-            await new Promise((resolve) => setTimeout(resolve, 100));
-            token = await getAccessToken();
-            identity = identityTokenRef.current;
-          }
-
-          if (!token) {
-            throw new Error("Unable to obtain a Privy access token. Try signing in again.");
-          }
-          if (!identity) {
-            // Privy only issues an identity token when the app has "Return user data in an
-            // identity token" enabled (User management > Authentication > Advanced), so the
-            // SDK reports null forever and signing in again cannot help.
-            throw new Error(
-              "Privy did not return an identity token. In the Privy dashboard open User management > Authentication > Advanced and enable \"Return user data in an identity token\", then sign out and sign in with Google again."
-            );
-          }
-
-          const verified = await apiFetch<VerifyPrivyResponse>("/api/auth/privy/verify", {
-            method: "POST",
-            headers: { Authorization: `Bearer ${token}` },
-            body: JSON.stringify({ idToken: token, identityToken: identity })
-          });
-          if (verified.walletAddress.toLowerCase() !== walletAddress.toLowerCase()) {
-            setFormError("Wallet ownership verification failed. Please try signing in again.");
-            setWalletStatus("error");
-            return;
-          }
-          saveWalletSession({
-            address: verified.walletAddress,
-            email: verified.email ?? null,
-            provider: "privy"
-          });
-          router.push("/escrow");
-        } catch (error) {
-          setFormError(error instanceof Error ? error.message : "Privy sign-in failed. Try again.");
-          setWalletStatus("error");
-        } finally {
-          verifying.current = false;
-        }
-      })();
-      return;
-    }
-
-    if (creationAttempted.current) return;
-
-    creationAttempted.current = true;
-    setWalletStatus("creating");
-
-    createEmbeddedWallet()
-      .then(() => {
-        // Wallet created. The wallets array updates, embeddedWallet changes,
-        // and this effect re-runs to proceed to verification.
-      })
-      .catch((error) => {
-        setWalletStatus("error");
-        setFormError(error instanceof Error ? error.message : "Failed to create embedded wallet. Please try again.");
-      });
-  }, [authenticated, walletsReady, embeddedWallet, createEmbeddedWallet, router, getAccessToken, identityToken]);
-
-  async function handleGoogleLogin() {
-    setGoogleBusy(true);
-    setFormError("");
-    setWalletStatus("idle");
-    verifying.current = false;
-    creationAttempted.current = false;
-    try {
-      await login();
-    } catch (error) {
-      setFormError(
-        error instanceof Error ? error.message : "Google sign-in failed. Try again."
-      );
-      setWalletStatus("error");
-    } finally {
-      setGoogleBusy(false);
-    }
-  }
-
-  const retryWalletCreation = useCallback(() => {
-    verifying.current = false;
-    creationAttempted.current = false;
-    setFormError("");
-    setWalletStatus("idle");
-  }, []);
+  const walletSignInEnabled = isAppKitConfigured();
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -203,44 +75,13 @@ export default function Login() {
               Sign in to open and manage escrow deals on Polygon Amoy.
             </p>
 
-            {privyEnabled ? (
-              <div style={{ marginBottom: 18 }}>
-                <button
-                  className="btn block"
-                  type="button"
-                  onClick={handleGoogleLogin}
-                  disabled={googleBusy || walletStatus === "creating"}
-                >
-                  {walletStatus === "creating"
-                    ? "Creating your embedded wallet…"
-                    : googleBusy
-                      ? "Signing in with Google…"
-                      : "Continue with Google"}
-                </button>
-                {walletStatus === "error" ? (
-                  <div style={{ marginTop: 8 }}>
-                    <Alert tone="danger">
-                      {formError || "Could not create or retrieve your embedded wallet. Try again."}
-                    </Alert>
-                    <button
-                      className="btn block"
-                      type="button"
-                      onClick={retryWalletCreation}
-                    >
-                      Try again
-                    </button>
-                  </div>
-                ) : null}
-                <p className="small muted" style={{ marginTop: 8 }}>
-                  Creates or retrieves an embedded Polygon Amoy wallet. No password required.
-                </p>
-              </div>
-            ) : null}
-
-            {privyEnabled ? (
-              <div style={{ marginBottom: 10, borderTop: "1px solid var(--line)", paddingTop: 14 }}>
-                <span className="small muted" style={{ opacity: 0.6 }}>&mdash; or &mdash;</span>
-              </div>
+            {walletSignInEnabled ? (
+              <>
+                <WalletSignIn />
+                <div style={{ marginBottom: 10, borderTop: "1px solid var(--line)", paddingTop: 14 }}>
+                  <span className="small muted" style={{ opacity: 0.6 }}>&mdash; or &mdash;</span>
+                </div>
+              </>
             ) : null}
 
             <form className="form" onSubmit={submit} noValidate>

@@ -70,8 +70,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(() => {
     clearSession();
-    // The Privy wallet session is a separate sign-in path; signing out must clear it too,
-    // otherwise a signed-out browser would still look signed in to the gated pages.
+    // The wallet session from Google/email sign-in is a separate sign-in path; signing out must clear
+    // it too, otherwise a signed-out browser would still look signed in to the gated pages.
     clearWalletSession();
     initialized = true;
     current = null;
