@@ -32,6 +32,10 @@ export function getChain(search: string | null): ChainKey {
 
 export const TOKEN_SYMBOL = "USDC";
 
+/// Circle's official testnet USDC for Polygon Amoy (6 decimals). Embedded so the wallet
+/// balance card can run without NEXT_PUBLIC_POLYGON_TOKEN_ADDRESS being set.
+export const DEFAULT_TOKEN_ADDRESS = "0x41E94Eb019C0762f9Bfcf9Fb1E58725BfB0e7582";
+
 export const TOKEN_ABI = [
   "function approve(address spender,uint256 amount) returns (bool)",
   "function decimals() view returns (uint8)",
@@ -62,7 +66,7 @@ export const ESCROW_ABI = [
 
 export const DEPLOYMENTS = {
   "polygon-amoy": {
-    token: process.env.NEXT_PUBLIC_POLYGON_TOKEN_ADDRESS || "",
+    token: process.env.NEXT_PUBLIC_POLYGON_TOKEN_ADDRESS || DEFAULT_TOKEN_ADDRESS,
     escrow: process.env.NEXT_PUBLIC_POLYGON_ESCROW_ADDRESS || ""
   }
 } as const;

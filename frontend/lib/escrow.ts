@@ -28,10 +28,53 @@ export type EscrowDeal = {
   tokenBalance: bigint;
   /// Read from the token contract, so amounts are never scaled by an assumed 2 or 6.
   tokenDecimals: number;
+  /// True when the token balance or decimals could not be read on chain. The deal card shows
+  /// “—” for the token-denominated fields instead of a made-up number.
+  tokenReadFailed: boolean;
   exporterAddress: string;
   importerAddress: string;
   arbiterAddress: string;
 };
+
+export type WalletBalance = {
+  /// Raw base-unit balance from balanceOf.
+  balance: bigint;
+  /// Live decimals from the token contract.
+  decimals: number;
+  /// True when the balance or decimals could not be read on chain.
+  readFailed: boolean;
+};
+
+/// Reads the connected wallet's token balance and the token's live decimals in one call.
+/// On failure it returns safe zeros with readFailed set, so the balance card can show
+/// "—" instead of fabricating a number or crashing.
+export async function readWalletBalance(
+  provider: BrowserProvider,
+  account: string
+): Promise<WalletBalance> {
+  const deployment = DEPLOYMENTS[DEFAULT_CHAIN];
+  if (!deployment.token) {
+    return { balance: BigInt(0), decimals: 0, readFailed: true };
+  }
+  let decimals = 0;
+  let balance = BigInt(0);
+  let readFailed = false;
+  try {
+    decimals = await readTokenDecimals(DEFAULT_CHAIN, provider);
+  } catch (error) {
+    readFailed = true;
+  }
+  if (!readFailed) {
+    try {
+      balance = await (new Contract(deployment.token, TOKEN_ABI, provider).balanceOf(
+        account
+      )) as bigint;
+    } catch (error) {
+      readFailed = true;
+    }
+  }
+  return { balance, decimals, readFailed };
+}
 
 type ContractRunner = Signer | BrowserProvider;
 
@@ -116,14 +159,23 @@ export async function readEscrowDeal(
   const deployment = DEPLOYMENTS[DEFAULT_CHAIN];
   const escrow = escrowFor(DEFAULT_CHAIN, provider);
   const deal = await escrow.getDeal(dealIdOrHash);
-  const [tokenDecimals, tokenBalance] = await Promise.all([
-    readTokenDecimals(DEFAULT_CHAIN, provider),
-    deployment.token
-      ? (new Contract(deployment.token, TOKEN_ABI, provider).balanceOf(
-          deployment.escrow
-        ) as Promise<bigint>)
-      : Promise.resolve(BigInt(0))
-  ]);
+  let tokenDecimals = 0;
+  let tokenBalance = BigInt(0);
+  let tokenReadFailed = false;
+  try {
+    tokenDecimals = await readTokenDecimals(DEFAULT_CHAIN, provider);
+  } catch (error) {
+    tokenReadFailed = true;
+  }
+  if (!tokenReadFailed && deployment.token) {
+    try {
+      tokenBalance = await (new Contract(deployment.token, TOKEN_ABI, provider).balanceOf(
+        deployment.escrow
+      )) as bigint;
+    } catch (error) {
+      tokenReadFailed = true;
+    }
+  }
 
   return {
     dealId: dealIdOrHash,
@@ -144,7 +196,8 @@ export async function readEscrowDeal(
     exporterSigned: deal.exporterSigned,
     status: deal.status.toNumber(),
     tokenBalance,
-    tokenDecimals
+    tokenDecimals,
+    tokenReadFailed
   };
 }
 

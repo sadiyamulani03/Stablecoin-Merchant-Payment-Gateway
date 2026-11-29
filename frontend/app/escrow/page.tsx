@@ -27,10 +27,12 @@ import {
   openDeal,
   readEscrowDeal,
   readTokenDecimals,
+  readWalletBalance,
   reclaimIfNotShipped,
   resolveTimeout,
   signResolution,
-  type EscrowDeal
+  type EscrowDeal,
+  type WalletBalance
 } from "../../lib/escrow";
 import {
   dealStatusMeta,
@@ -82,6 +84,7 @@ function EscrowWorkspace({ wallet, walletError, connecting, onConnect }: Workspa
   const [message, setMessage] = useState<Message | null>(null);
   const [txHash, setTxHash] = useState("");
   const [tokenDecimals, setTokenDecimals] = useState<number | null>(null);
+  const [walletBalance, setWalletBalance] = useState<WalletBalance | null>(null);
 
   const status = dealStatusMeta(deal?.status);
 
@@ -100,6 +103,22 @@ function EscrowWorkspace({ wallet, walletError, connecting, onConnect }: Workspa
       })
       .catch(() => {
         if (!cancelled) setTokenDecimals(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [wallet]);
+
+  // Read the wallet's token balance along with the token's live decimals.
+  useEffect(() => {
+    if (!wallet) return;
+    let cancelled = false;
+    readWalletBalance(wallet.provider, wallet.account)
+      .then((value) => {
+        if (!cancelled) setWalletBalance(value);
+      })
+      .catch(() => {
+        if (!cancelled) setWalletBalance({ balance: BigInt(0), decimals: 0, readFailed: true });
       });
     return () => {
       cancelled = true;
@@ -225,6 +244,34 @@ function EscrowWorkspace({ wallet, walletError, connecting, onConnect }: Workspa
   const isArbiter = Boolean(account && deal && account === deal.arbiterAddress.toLowerCase());
   const disabled = busy !== "";
 
+  const walletBalanceItems = (
+    deployment: { token: string; escrow: string },
+    balance: WalletBalance,
+    account: string
+  ) => [
+    {
+      label: "Token address",
+      value: (
+        <span className="mono" title={deployment.token}>
+          {shortenAddress(deployment.token, 6)}
+        </span>
+      )
+    },
+    { label: "Symbol", value: TOKEN_SYMBOL },
+    {
+      label: "Decimals",
+      value: balance.readFailed ? "—" : `${balance.decimals}`
+    },
+    {
+      label: "Your balance",
+      value: balance.readFailed
+        ? "could not be read on chain"
+        : `${formatUnitsSafe(balance.balance, balance.decimals)} ${TOKEN_SYMBOL}`
+    }
+  ];
+
+  const walletAccount = wallet?.account ?? "";
+
   return (
     <Shell>
       <div className="pagehead">
@@ -305,6 +352,21 @@ function EscrowWorkspace({ wallet, walletError, connecting, onConnect }: Workspa
                   {connecting ? "Connecting…" : "Connect wallet"}
                 </button>
               </>
+            )}
+          </Card>
+
+          <Card>
+            <h2 style={{ fontSize: 17, marginBottom: 4 }}>Token</h2>
+            <p className="small muted" style={{ marginBottom: 12 }}>
+              The token this escrow reads on Polygon Amoy. Amounts use its live decimals from the
+              contract, not a hardcoded value.
+            </p>
+            {walletBalance ? (
+              <KeyValue
+                items={[...walletBalanceItems(deployment, walletBalance, walletAccount)]}
+              />
+            ) : (
+              <p className="small muted">Connect a wallet to read the token and your balance.</p>
             )}
           </Card>
 
@@ -418,7 +480,9 @@ function EscrowWorkspace({ wallet, walletError, connecting, onConnect }: Workspa
                 items={[
                   {
                     label: "Amount",
-                    value: `${formatUnitsSafe(deal.amount, deal.tokenDecimals)} ${TOKEN_SYMBOL}`
+                    value: deal.tokenReadFailed
+                      ? "—"
+                      : `${formatUnitsSafe(deal.amount, deal.tokenDecimals)} ${TOKEN_SYMBOL}`
                   },
                   {
                     label: "Exporter",
@@ -462,7 +526,9 @@ function EscrowWorkspace({ wallet, walletError, connecting, onConnect }: Workspa
                   { label: "Resolution", value: `${deal.resolutionBps} bps` },
                   {
                     label: "Escrow balance",
-                    value: `${formatUnitsSafe(deal.tokenBalance, deal.tokenDecimals)} ${TOKEN_SYMBOL}`
+                    value: deal.tokenReadFailed
+                      ? "—"
+                      : `${formatUnitsSafe(deal.tokenBalance, deal.tokenDecimals)} ${TOKEN_SYMBOL}`
                   }
                 ]}
               />
@@ -752,6 +818,12 @@ export default function EscrowPage() {
           </div>
         </div>
         <Card>
+          <p className="small muted" style={{ marginBottom: 12 }}>
+            Sign in with Google or email in the Reown wallet sheet, or connect a browser wallet, to
+            open, fund and settle deals. The page reads token decimals and your balance from the
+            contract on chain, so amounts are scaled by the real token (USDC on Polygon Amoy uses 6
+            decimals), not a hardcoded value.
+          </p>
           <SkeletonLines count={4} />
         </Card>
       </Shell>
