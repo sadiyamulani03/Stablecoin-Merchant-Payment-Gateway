@@ -188,6 +188,13 @@ contract TradeEscrow is Ownable, ReentrancyGuard {
 
     function resolveTimeout(bytes32 dealId) external {
         Deal storage d = deals[dealId];
+        // Only a deal that actually shipped (or went to dispute) can be force-settled here. A deal
+        // that is funded but never shipped still belongs to the importer, who reclaims it after the
+        // export deadline; settling it by timeout would pay the exporter for goods never sent.
+        require(
+            d.status == uint8(Status.Shipped) || d.status == uint8(Status.Disputed),
+            "Not shipped or disputed"
+        );
         require(block.timestamp > d.exportDeadline + 2 * d.disputeWindow, "Not resolved timeout");
         uint96 amount = d.amount;
         d.amount = 0;

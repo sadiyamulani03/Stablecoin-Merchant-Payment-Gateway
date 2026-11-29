@@ -179,4 +179,127 @@ contract TradeEscrowTest is Test {
         vm.expectRevert("In window");
         escrow.claimAfterDeadline(dealId);
     }
+
+    function _fundAndShip() internal returns (bytes32 dealId) {
+        dealId = _open();
+        vm.prank(importer);
+        escrow.fund(dealId);
+        vm.prank(exporter);
+        escrow.markShipped(dealId, keccak256("bill-of-lading"));
+    }
+
+    function _warpPastResolutionTimeout(bytes32 dealId) internal {
+        TradeEscrow.Deal memory d = escrow.getDeal(dealId);
+        vm.warp(uint256(d.exportDeadline) + 2 * uint256(d.disputeWindow) + 1);
+    }
+
+    function _assertResolveTimeoutReverts(bytes32 dealId) internal {
+        _warpPastResolutionTimeout(dealId);
+        vm.expectRevert("Not shipped or disputed");
+        escrow.resolveTimeout(dealId);
+    }
+
+    function test_ResolveTimeoutPaysExporterForShippedDeal() public {
+        bytes32 dealId = _fundAndShip();
+        _warpPastResolutionTimeout(dealId);
+
+        // Settlement is permissionless: either party can settle once the timeout lapses.
+        escrow.resolveTimeout(dealId);
+
+        assertEq(token.balanceOf(exporter), AMOUNT);
+        assertEq(token.balanceOf(address(escrow)), 0);
+        assertEq(uint256(escrow.getDeal(dealId).status), uint256(TradeEscrow.Status.Resolved));
+    }
+
+    function test_ResolveTimeoutHonoursArbiterResolutionFavouringImporter() public {
+        bytes32 dealId = _fundAndShip();
+
+        vm.prank(importer);
+        escrow.dispute(dealId);
+
+        vm.prank(arbiter);
+        escrow.signResolution(dealId, 7000);
+
+        _warpPastResolutionTimeout(dealId);
+        escrow.resolveTimeout(dealId);
+
+        assertEq(token.balanceOf(importer), IMPORTER_FUNDS);
+        assertEq(token.balanceOf(exporter), 0);
+        assertEq(uint256(escrow.getDeal(dealId).status), uint256(TradeEscrow.Status.Resolved));
+    }
+
+    function test_ResolveTimeoutRejectsFundedButUnshippedDeal() public {
+        bytes32 dealId = _open();
+        vm.prank(importer);
+        escrow.fund(dealId);
+
+        _assertResolveTimeoutReverts(dealId);
+
+        // The importer's money stays in escrow, where reclaimIfNotShipped can return it.
+        assertEq(token.balanceOf(exporter), 0);
+        assertEq(token.balanceOf(address(escrow)), AMOUNT);
+        assertEq(uint256(escrow.getDeal(dealId).status), uint256(TradeEscrow.Status.Funded));
+    }
+
+    function test_ResolveTimeoutRejectsUnfundedDeal() public {
+        bytes32 dealId = _open();
+
+        _assertResolveTimeoutReverts(dealId);
+
+        assertEq(token.balanceOf(address(escrow)), 0);
+    }
+
+    function test_ResolveTimeoutRejectsApprovedDeal() public {
+        bytes32 dealId = _fundAndShip();
+        vm.prank(importer);
+        escrow.approve(dealId);
+
+        _assertResolveTimeoutReverts(dealId);
+
+        assertEq(token.balanceOf(address(escrow)), AMOUNT);
+        assertEq(uint256(escrow.getDeal(dealId).status), uint256(TradeEscrow.Status.Approved));
+    }
+
+    function test_ResolveTimeoutRejectsCancelledDeal() public {
+        bytes32 dealId = _open();
+        vm.prank(exporter);
+        escrow.cancelUnfunded(dealId);
+
+        _assertResolveTimeoutReverts(dealId);
+    }
+
+    function test_ResolveTimeoutRejectsClaimedDeal() public {
+        bytes32 dealId = _fundAndShip();
+        vm.prank(importer);
+        escrow.approve(dealId);
+
+        TradeEscrow.Deal memory d = escrow.getDeal(dealId);
+        vm.warp(uint256(d.exportDeadline + d.disputeWindow) + 1);
+        vm.prank(exporter);
+        escrow.claimAfterDeadline(dealId);
+
+        _assertResolveTimeoutReverts(dealId);
+    }
+
+    function test_ResolveTimeoutRejectsReclaimedDeal() public {
+        bytes32 dealId = _open();
+        vm.prank(importer);
+        escrow.fund(dealId);
+
+        vm.warp(_exportDeadline() + 1);
+        vm.prank(importer);
+        escrow.reclaimIfNotShipped(dealId);
+
+        _assertResolveTimeoutReverts(dealId);
+    }
+
+    function test_ResolveTimeoutRejectsBeforeTimeout() public {
+        bytes32 dealId = _fundAndShip();
+
+        TradeEscrow.Deal memory d = escrow.getDeal(dealId);
+        vm.warp(uint256(d.exportDeadline + d.disputeWindow) + 1);
+
+        vm.expectRevert("Not resolved timeout");
+        escrow.resolveTimeout(dealId);
+    }
 }
