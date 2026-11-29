@@ -305,6 +305,41 @@ describe("Login page - Privy embedded wallet creation flow", () => {
     expect(mockUseCreateWallet().createWallet).toHaveBeenCalledTimes(1);
   });
 
+  it("posts the identity token when it arrives after sign-in", async () => {
+    const embeddedWallet = {
+      type: "ethereum",
+      address: "0xexistingwallet",
+      walletClientType: "privy",
+      connectorType: "embedded",
+      imported: false,
+      chainId: "eip155:80002",
+    } as any;
+
+    const { rerender } = renderLogin({
+      authenticated: true,
+      walletsReady: true,
+      embeddedWallet,
+    });
+
+    // No identity token yet, so verification must not be attempted.
+    expect(mockApiFetchFn).not.toHaveBeenCalled();
+
+    mockUseIdentityToken.mockReturnValue({ identityToken: "late-identity-token" });
+    rerender(<Login />);
+
+    await waitFor(() => {
+      expect(mockApiFetchFn).toHaveBeenCalledWith(
+        expect.stringContaining("/api/auth/privy/verify"),
+        expect.objectContaining({
+          body: JSON.stringify({
+            idToken: "mock-access-token",
+            identityToken: "late-identity-token",
+          }),
+        })
+      );
+    });
+  });
+
   it("navigates to escrow after successful verification", async () => {
     const embeddedWallet = {
       type: "ethereum",

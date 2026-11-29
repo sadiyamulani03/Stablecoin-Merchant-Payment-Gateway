@@ -9,6 +9,27 @@ export function isPrivyConfigured(): boolean {
   return (process.env.NEXT_PUBLIC_PRIVY_APP_ID || "").trim().length > 0;
 }
 
+const IDENTITY_TOKEN_STORAGE_KEY = "privy:id-token";
+const IDENTITY_TOKEN_COOKIE = "privy-id-token";
+
+/// useIdentityToken() only sees a token the SDK has put into its in-memory store, which
+/// is not repopulated when the session is restored from storage after an OAuth redirect.
+/// The SDK persists the same token locally, so read that copy as a fallback.
+export function readPersistedIdentityToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const stored = window.localStorage.getItem(IDENTITY_TOKEN_STORAGE_KEY);
+    if (stored) return stored;
+  } catch {
+    // Storage can be blocked; fall through to the cookie copy.
+  }
+  for (const entry of document.cookie.split(";")) {
+    const [name, ...value] = entry.trim().split("=");
+    if (name === IDENTITY_TOKEN_COOKIE) return decodeURIComponent(value.join("="));
+  }
+  return null;
+}
+
 export function findEmbeddedEthereumWallet(
   wallets: ConnectedWallet[]
 ): ConnectedWallet | null {

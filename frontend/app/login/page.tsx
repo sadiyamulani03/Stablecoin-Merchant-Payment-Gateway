@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import Link from "next/link";
-import { useRouter, usePathname } from "next/navigation";
+import { useRouter } from "next/navigation";
 import Shell from "../../components/Shell";
 import { Alert, Field } from "../../components/ui";
 import { useSession } from "../../components/SessionProvider";
@@ -10,7 +10,7 @@ import { apiFetch, ApiError } from "../../lib/api";
 import type { AuthResponse } from "../../lib/types";
 import { loginSchema, zodFieldErrors, type FieldErrors } from "../../lib/validation";
 import { usePrivy, useIdentityToken, useWallets, useCreateWallet } from "@privy-io/react-auth";
-import { isPrivyConfigured } from "../../lib/privy";
+import { isPrivyConfigured, readPersistedIdentityToken } from "../../lib/privy";
 import { findEmbeddedEthereumWallet } from "../../lib/privy";
 import { saveWalletSession } from "../../lib/auth";
 
@@ -34,7 +34,6 @@ type VerifyPrivyResponse = {
 
 export default function Login() {
   const router = useRouter();
-  const pathname = usePathname();
   const { signIn } = useSession();
   const { login, authenticated, getAccessToken } = usePrivy();
   const { identityToken } = useIdentityToken();
@@ -50,56 +49,54 @@ export default function Login() {
   const [walletStatus, setWalletStatus] = useState<"idle" | "creating" | "ready" | "error">("idle");
   const privyEnabled = isPrivyConfigured();
   const embeddedWallet = findEmbeddedEthereumWallet(wallets);
-  const verifyAttempted = useRef(false);
+  const verifying = useRef(false);
   const creationAttempted = useRef(false);
+  // The effect below polls inside an async closure, so it needs the current token rather
+  // than the value captured on the render that started it.
+  const identityTokenRef = useRef<string | null>(identityToken);
+
+  useEffect(() => {
+    identityTokenRef.current = identityToken;
+  }, [identityToken]);
 
   useEffect(() => {
     if (!authenticated || !walletsReady) return;
 
     if (embeddedWallet) {
-      if (verifyAttempted.current) return;
-      verifyAttempted.current = true;
+      if (verifying.current) return;
+      verifying.current = true;
       setWalletStatus("ready");
       (async () => {
         try {
           const walletAddress = embeddedWallet.address;
-          const accessToken = await getAccessToken();
-          if (!accessToken) {
-            setFormError("Unable to obtain Privy access token. Try again.");
-            setWalletStatus("error");
-            return;
+
+          // /api/auth/privy/verify needs both the access token and the identity token.
+          // Both can lag the `authenticated` flag, and the identity token is missing
+          // entirely when the SDK restores a session from storage, so poll for them and
+          // accept the persisted copy of the identity token.
+          const currentIdentity = () => identityTokenRef.current ?? readPersistedIdentityToken();
+          const tokenDeadline = Date.now() + 20000;
+          let token = await getAccessToken();
+          let identity = currentIdentity();
+          while ((!token || !identity) && Date.now() < tokenDeadline) {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            token = await getAccessToken();
+            identity = currentIdentity();
           }
 
-          // Wait for the idToken + identityToken pair to be available.
-          // useIdentityToken() can lag slightly behind the authenticated state
-          // after a Google OAuth redirect, so poll until both tokens are
-          // present before calling /api/auth/privy/verify.
-          const tokenDeadline = Date.now() + 15000;
-          let tokenReady = false;
-          while (Date.now() < tokenDeadline) {
-            const token = await getAccessToken();
-            if (token && identityToken) {
-              tokenReady = true;
-              break;
-            }
-            await new Promise((resolve) => setTimeout(resolve, 80));
-          }
-          if (!tokenReady) {
-            setFormError("Unable to obtain your Privy tokens. Try signing in again.");
-            setWalletStatus("error");
-            return;
-          }
-
-          const token = await getAccessToken();
           if (!token) {
-            setFormError("Unable to obtain Privy access token. Try again.");
-            setWalletStatus("error");
-            return;
+            throw new Error("Unable to obtain a Privy access token. Try signing in again.");
           }
+          if (!identity) {
+            throw new Error(
+              "Privy did not provide an identity token. Sign out and sign in with Google again."
+            );
+          }
+
           const verified = await apiFetch<VerifyPrivyResponse>("/api/auth/privy/verify", {
             method: "POST",
             headers: { Authorization: `Bearer ${token}` },
-            body: JSON.stringify({ idToken: token, identityToken })
+            body: JSON.stringify({ idToken: token, identityToken: identity })
           });
           if (verified.walletAddress.toLowerCase() !== walletAddress.toLowerCase()) {
             setFormError("Wallet ownership verification failed. Please try signing in again.");
@@ -115,6 +112,8 @@ export default function Login() {
         } catch (error) {
           setFormError(error instanceof Error ? error.message : "Privy sign-in failed. Try again.");
           setWalletStatus("error");
+        } finally {
+          verifying.current = false;
         }
       })();
       return;
@@ -134,13 +133,13 @@ export default function Login() {
         setWalletStatus("error");
         setFormError(error instanceof Error ? error.message : "Failed to create embedded wallet. Please try again.");
       });
-  }, [authenticated, walletsReady, embeddedWallet, walletStatus, createEmbeddedWallet, router, pathname, getAccessToken, identityToken]);
+  }, [authenticated, walletsReady, embeddedWallet, createEmbeddedWallet, router, getAccessToken, identityToken]);
 
   async function handleGoogleLogin() {
     setGoogleBusy(true);
     setFormError("");
     setWalletStatus("idle");
-    verifyAttempted.current = false;
+    verifying.current = false;
     creationAttempted.current = false;
     try {
       await login();
@@ -155,7 +154,7 @@ export default function Login() {
   }
 
   const retryWalletCreation = useCallback(() => {
-    verifyAttempted.current = false;
+    verifying.current = false;
     creationAttempted.current = false;
     setFormError("");
     setWalletStatus("idle");
