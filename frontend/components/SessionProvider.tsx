@@ -56,6 +56,17 @@ type SessionContextValue = {
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
+/// Wallet teardown lives with the wallet providers, which are not always mounted, so signing out
+/// publishes an event instead of reaching into them from here.
+const signOutListeners = new Set<Listener>();
+
+export function onSignOut(listener: Listener): () => void {
+  signOutListeners.add(listener);
+  return () => {
+    signOutListeners.delete(listener);
+  };
+}
+
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const session = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const hydrated = useSyncExternalStore(subscribe, getIsClient, getIsServer);
@@ -76,6 +87,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     initialized = true;
     current = null;
     emit();
+    for (const listener of signOutListeners) listener();
   }, []);
 
   const value = useMemo<SessionContextValue>(

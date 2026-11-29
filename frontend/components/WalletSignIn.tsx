@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAccount } from "wagmi";
 import { useAppKit } from "@reown/appkit/react";
@@ -15,14 +15,18 @@ export default function WalletSignIn() {
   const { address, isConnected } = useAccount();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Only a connection this page opened counts as sign-in. A wallet that is still connected from an
+  // earlier visit must not sign the browser back in on its own.
+  const requested = useRef(false);
 
   useEffect(() => {
-    if (!isConnected || !address) return;
+    if (!requested.current || !isConnected || !address) return;
     saveWalletSession({ address, email: null, provider: "appkit" });
     router.push("/escrow");
   }, [address, isConnected, router]);
 
   async function start() {
+    requested.current = true;
     setBusy(true);
     setError("");
     try {
@@ -36,7 +40,7 @@ export default function WalletSignIn() {
 
   return (
     <div style={{ marginBottom: 18 }}>
-      <button className="btn block" type="button" onClick={start} disabled={busy || isConnected}>
+      <button className="btn block" type="button" onClick={start} disabled={busy}>
         {busy ? "Opening wallet options…" : "Continue with Google or email"}
       </button>
       {error ? (

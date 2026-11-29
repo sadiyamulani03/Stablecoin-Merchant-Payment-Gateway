@@ -6,6 +6,7 @@ import { createAppKit } from "@reown/appkit/react";
 import { WagmiAdapter } from "@reown/appkit-adapter-wagmi";
 import { WagmiProvider, cookieStorage, createStorage, http } from "wagmi";
 import { polygonAmoy } from "@reown/appkit/networks";
+import WalletDisconnect from "./WalletDisconnect";
 import { DEFAULT_CHAIN, NETWORKS } from "../lib/config";
 import {
   APP_KIT_NETWORKS,
@@ -61,7 +62,10 @@ function AppKitProviders({ children }: { children: ReactNode }) {
 
   return (
     <WagmiProvider config={wagmiAdapter.wagmiConfig}>
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      <QueryClientProvider client={queryClient}>
+        <WalletDisconnect />
+        {children}
+      </QueryClientProvider>
     </WagmiProvider>
   );
 }

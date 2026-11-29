@@ -109,13 +109,13 @@ describe("Login page - wallet sign-in through Reown AppKit", () => {
     expect(spies.open).toHaveBeenCalledTimes(1);
   });
 
-  it("does not open the sheet while a wallet is already connected", () => {
+  it("does not sign in from a wallet that was already connected", async () => {
     connect();
     render(<Login />);
-    const button = screen.getByRole("button", {
-      name: "Continue with Google or email"
-    }) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mockSaveWalletSession).not.toHaveBeenCalled();
+    expect(spies.push).not.toHaveBeenCalled();
     expect(spies.open).not.toHaveBeenCalled();
   });
 
@@ -123,6 +123,7 @@ describe("Login page - wallet sign-in through Reown AppKit", () => {
     const { rerender } = render(<Login />);
     expect(mockSaveWalletSession).not.toHaveBeenCalled();
 
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Google or email" }));
     connect();
     rerender(<Login />);
 
