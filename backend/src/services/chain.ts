@@ -18,6 +18,23 @@ const escrowAbi = [
   "function unstake(uint256 amount)"
 ];
 
+const tokenDecimalsCache = new Map<string, number>();
+
+/// Decimals are immutable per token deployment, so the read is cached per chain + address. The
+/// escrow stores raw base units, which only mean something relative to the token's own scale.
+async function readTokenDecimals(chainKey: ChainKey, provider: JsonRpcProvider) {
+  const chain = getChain(chainKey);
+  if (!chain.tokenAddress) throw new Error(`Token address missing for ${chainKey}`);
+  const cacheKey = `${chainKey}:${chain.tokenAddress}`;
+  const cached = tokenDecimalsCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+  const decimals = Number(await new Contract(chain.tokenAddress, tokenAbi, provider).decimals());
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36)
+    throw new Error(`Unexpected token decimals (${String(decimals)}) for ${chainKey}`);
+  tokenDecimalsCache.set(cacheKey, decimals);
+  return decimals;
+}
+
 export function chainContext(chainKey: string) {
   const chain = getChain(chainKey);
   const provider = new JsonRpcProvider(chain.rpcUrl, chain.chainId, {staticNetwork:true});
@@ -32,11 +49,12 @@ export async function getOnchainDeal(chainKey: ChainKey, dealId: string) {
   if (!ctx.chain.escrowAddress) throw new Error(`TradeEscrow address missing for ${chainKey}`);
   const contract = new Contract(ctx.chain.escrowAddress, escrowAbi, ctx.provider);
   const deal = await contract.getDeal(dealId);
+  const decimals = await readTokenDecimals(chainKey, ctx.provider);
   return {
     exporter:deal.exporter as string,
     importer:deal.importer as string,
     arbiter:deal.arbiter as string,
-    amount:formatUnits(deal.amount,2),
+    amount:formatUnits(deal.amount,decimals),
     exportDeadline:Number(deal.exportDeadline),
     disputeWindow:Number(deal.disputeWindow),
     shippedAt:Number(deal.shippedAt),
