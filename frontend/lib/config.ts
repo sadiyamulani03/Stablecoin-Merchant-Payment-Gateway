@@ -14,7 +14,7 @@ export const NETWORKS = {
     shortName: "Polygon Amoy",
     chainId: 80002,
     chainHex: "0x13882",
-    rpc: "https://rpc-amoy.polygon.technology/",
+    rpc: "https://polygon-amoy.drpc.org",
     explorer: "https://amoy.polygonscan.com/",
     currency: "POL"
   }
@@ -23,6 +23,8 @@ export const NETWORKS = {
 export type ChainKey = keyof typeof NETWORKS;
 
 export const CHAIN_KEYS = Object.keys(NETWORKS) as ChainKey[];
+
+export const DEFAULT_CHAIN: ChainKey = "polygon-amoy";
 
 export function getChain(search: string | null): ChainKey {
   return "polygon-amoy";
@@ -43,6 +45,7 @@ export const ESCROW_ADDRESS = process.env.NEXT_PUBLIC_POLYGON_ESCROW_ADDRESS || 
 export const ESCROW_DEPLOYED = ESCROW_ADDRESS.length > 0;
 
 export const ESCROW_ABI = [
+  "event DealOpened(bytes32 indexed dealId, address indexed exporter, address indexed importer, uint96 amount)",
   "function openDeal(address importer,uint96 amount,uint64 exportDeadline,uint64 disputeWindow,address arbiter) returns (bytes32)",
   "function fund(bytes32 dealId)",
   "function getDeal(bytes32 dealId) view returns (address exporter,address importer,address arbiter,uint96 amount,uint64 exportDeadline,uint64 disputeWindow,uint64 shippedAt,uint64 disputedAt,uint16 resolutionBps,uint8 votes,bool importerSigned,bool exporterSigned,uint8 status)",

@@ -1,6 +1,15 @@
-import { BrowserProvider, Contract, parseUnits, type Signer } from "ethers";
+import { BrowserProvider, Contract, ZeroHash, id, parseUnits, type Signer } from "ethers";
 import { shortenAddress } from "./format";
-import { DEPLOYMENTS, ESCROW_ABI, TOKEN_ABI, type ChainKey } from "./config";
+import {
+  DEFAULT_CHAIN,
+  DEPLOYMENTS,
+  ESCROW_ABI,
+  TOKEN_ABI,
+  TOKEN_DECIMALS,
+  type ChainKey
+} from "./config";
+
+const SECONDS_PER_DAY = 86400;
 
 export type EscrowDeal = {
   dealId: string;
@@ -17,32 +26,87 @@ export type EscrowDeal = {
   importerSigned: boolean;
   exporterSigned: boolean;
   status: number;
-  exporterBalance: bigint;
-  importerBalance: bigint;
   tokenBalance: bigint;
+  exporterAddress: string;
+  importerAddress: string;
+  arbiterAddress: string;
 };
+
+type ContractRunner = Signer | BrowserProvider;
+
+function escrowFor(chainKey: ChainKey, runner: ContractRunner): Contract {
+  const address = DEPLOYMENTS[chainKey].escrow;
+  if (!address) {
+    throw new Error(`No escrow deployment for chain ${chainKey}`);
+  }
+  return new Contract(address, ESCROW_ABI, runner);
+}
+
+/// The contract stores and compares an absolute Unix timestamp, so a human-facing
+/// number of days has to be added to the current time before it is sent.
+export function deadlineFromDays(
+  days: string,
+  nowSeconds: number = Math.floor(Date.now() / 1000)
+): bigint {
+  const value = Number(days);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error("The export deadline must be a positive number of days.");
+  }
+  return BigInt(Math.round(nowSeconds + value * SECONDS_PER_DAY));
+}
+
+/// A dispute window is a duration, not a point in time, so it is sent as-is.
+export function windowFromDays(days: string): bigint {
+  const value = Number(days);
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error("The dispute window must be zero or more days.");
+  }
+  return BigInt(Math.round(value * SECONDS_PER_DAY));
+}
+
+type LogParser = {
+  parseLog(log: never): { name?: string | null; args?: unknown } | null;
+};
+
+/// openDeal only returns the transaction, so the new deal ID is read back from its
+/// DealOpened event. Logs from other emitters are skipped rather than fatal.
+export function dealIdFromLogs(logs: readonly unknown[], iface: LogParser): string {
+  for (const log of logs) {
+    let parsed: ReturnType<LogParser["parseLog"]>;
+    try {
+      parsed = iface.parseLog(log as never);
+    } catch {
+      continue; // Not an event this contract declared.
+    }
+    const decoded = parsed?.args as { dealId?: unknown } | undefined;
+    if (parsed?.name === "DealOpened" && decoded?.dealId) {
+      return String(decoded.dealId);
+    }
+  }
+  return "";
+}
 
 export async function readEscrowDeal(
   provider: BrowserProvider,
   dealIdOrHash: string
 ): Promise<EscrowDeal> {
-  const network = await provider.getNetwork();
-  const chainKey: ChainKey = "polygon-amoy";
-  const deployment = DEPLOYMENTS[chainKey];
-  if (!deployment || !deployment.escrow) {
-    throw new Error(`No escrow deployment for chain ${chainKey}`);
-  }
-  const escrow = new Contract(deployment.escrow, ESCROW_ABI, provider);
+  const deployment = DEPLOYMENTS[DEFAULT_CHAIN];
+  const escrow = escrowFor(DEFAULT_CHAIN, provider);
   const deal = await escrow.getDeal(dealIdOrHash);
-  const token = new Contract(deployment.token ?? deployment.escrow, TOKEN_ABI, provider);
-  const exporterBalance = await token.balanceOf(deal.exporter);
-  const importerBalance = await token.balanceOf(deal.importer);
-  const tokenBalance = await token.balanceOf(deployment.escrow);
+  const tokenBalance = deployment.token
+    ? ((await new Contract(deployment.token, TOKEN_ABI, provider).balanceOf(
+        deployment.escrow
+      )) as bigint)
+    : BigInt(0);
+
   return {
     dealId: dealIdOrHash,
     exporter: shortenAddress(deal.exporter),
     importer: shortenAddress(deal.importer),
     arbiter: shortenAddress(deal.arbiter),
+    exporterAddress: deal.exporter,
+    importerAddress: deal.importer,
+    arbiterAddress: deal.arbiter,
     amount: deal.amount,
     exportDeadline: deal.exportDeadline.toBigInt(),
     disputeWindow: deal.disputeWindow.toBigInt(),
@@ -53,9 +117,7 @@ export async function readEscrowDeal(
     importerSigned: deal.importerSigned,
     exporterSigned: deal.exporterSigned,
     status: deal.status.toNumber(),
-    exporterBalance,
-    importerBalance,
-    tokenBalance,
+    tokenBalance
   };
 }
 
@@ -65,28 +127,24 @@ export async function openDeal(
   params: {
     importer: string;
     amount: string;
-    exportDeadline: string;
-    disputeWindow: string;
+    exportDeadlineDays: string;
+    disputeWindowDays: string;
     arbiter: string;
   }
-): Promise<string> {
-  const deployment = DEPLOYMENTS[chainKey];
-  if (!deployment?.escrow) {
-    throw new Error(`No escrow deployment for chain ${chainKey}`);
-  }
-  const escrow = new Contract(deployment.escrow, ESCROW_ABI, signer);
-  const amount = parseUnits(params.amount, 2);
-  const exportDeadline = BigInt(parseInt(params.exportDeadline) * 86400);
-  const disputeWindow = BigInt(parseInt(params.disputeWindow) * 86400);
+): Promise<{ txHash: string; dealId: string }> {
+  const escrow = escrowFor(chainKey, signer);
   const tx = await escrow.openDeal(
     params.importer,
-    amount,
-    exportDeadline,
-    disputeWindow,
+    parseUnits(params.amount, TOKEN_DECIMALS),
+    deadlineFromDays(params.exportDeadlineDays),
+    windowFromDays(params.disputeWindowDays),
     params.arbiter
   );
-  await tx.wait();
-  return tx.hash;
+  const receipt = await tx.wait();
+  return {
+    txHash: tx.hash,
+    dealId: dealIdFromLogs(receipt?.logs ?? [], escrow.interface)
+  };
 }
 
 export async function fundDeal(
@@ -94,11 +152,21 @@ export async function fundDeal(
   chainKey: ChainKey,
   dealId: string
 ): Promise<string> {
-  const deployment = DEPLOYMENTS[chainKey];
-  if (!deployment?.escrow) {
-    throw new Error(`No escrow deployment for chain ${chainKey}`);
+  const escrow = escrowFor(chainKey, signer);
+  const tokenAddress = DEPLOYMENTS[chainKey].token;
+  if (!tokenAddress) {
+    throw new Error(`No token deployment for chain ${chainKey}`);
   }
-  const escrow = new Contract(deployment.escrow, ESCROW_ABI, signer);
+
+  // fund() pulls the deal amount with transferFrom, so approve the escrow first.
+  const escrowAddress = await escrow.getAddress();
+  const { amount } = await escrow.getDeal(dealId);
+  const token = new Contract(tokenAddress, TOKEN_ABI, signer);
+  const allowance: bigint = await token.allowance(await signer.getAddress(), escrowAddress);
+  if (allowance < amount) {
+    await (await token.approve(escrowAddress, amount)).wait();
+  }
+
   const tx = await escrow.fund(dealId);
   await tx.wait();
   return tx.hash;
@@ -110,12 +178,9 @@ export async function markShipped(
   dealId: string,
   evidenceHash: string
 ): Promise<string> {
-  const deployment = DEPLOYMENTS[chainKey];
-  if (!deployment?.escrow) {
-    throw new Error(`No escrow deployment for chain ${chainKey}`);
-  }
-  const escrow = new Contract(deployment.escrow, ESCROW_ABI, signer);
-  const tx = await escrow.markShipped(dealId, evidenceHash);
+  const escrow = escrowFor(chainKey, signer);
+  const evidence = evidenceHash.trim() ? id(evidenceHash.trim()) : ZeroHash;
+  const tx = await escrow.markShipped(dealId, evidence);
   await tx.wait();
   return tx.hash;
 }
@@ -125,12 +190,7 @@ export async function approveDeal(
   chainKey: ChainKey,
   dealId: string
 ): Promise<string> {
-  const deployment = DEPLOYMENTS[chainKey];
-  if (!deployment?.escrow) {
-    throw new Error(`No escrow deployment for chain ${chainKey}`);
-  }
-  const escrow = new Contract(deployment.escrow, ESCROW_ABI, signer);
-  const tx = await escrow.approve(dealId);
+  const tx = await escrowFor(chainKey, signer).approve(dealId);
   await tx.wait();
   return tx.hash;
 }
@@ -140,12 +200,7 @@ export async function claimAfterDeadline(
   chainKey: ChainKey,
   dealId: string
 ): Promise<string> {
-  const deployment = DEPLOYMENTS[chainKey];
-  if (!deployment?.escrow) {
-    throw new Error(`No escrow deployment for chain ${chainKey}`);
-  }
-  const escrow = new Contract(deployment.escrow, ESCROW_ABI, signer);
-  const tx = await escrow.claimAfterDeadline(dealId);
+  const tx = await escrowFor(chainKey, signer).claimAfterDeadline(dealId);
   await tx.wait();
   return tx.hash;
 }
@@ -155,12 +210,7 @@ export async function reclaimIfNotShipped(
   chainKey: ChainKey,
   dealId: string
 ): Promise<string> {
-  const deployment = DEPLOYMENTS[chainKey];
-  if (!deployment?.escrow) {
-    throw new Error(`No escrow deployment for chain ${chainKey}`);
-  }
-  const escrow = new Contract(deployment.escrow, ESCROW_ABI, signer);
-  const tx = await escrow.reclaimIfNotShipped(dealId);
+  const tx = await escrowFor(chainKey, signer).reclaimIfNotShipped(dealId);
   await tx.wait();
   return tx.hash;
 }
@@ -170,12 +220,7 @@ export async function cancelUnfunded(
   chainKey: ChainKey,
   dealId: string
 ): Promise<string> {
-  const deployment = DEPLOYMENTS[chainKey];
-  if (!deployment?.escrow) {
-    throw new Error(`No escrow deployment for chain ${chainKey}`);
-  }
-  const escrow = new Contract(deployment.escrow, ESCROW_ABI, signer);
-  const tx = await escrow.cancelUnfunded(dealId);
+  const tx = await escrowFor(chainKey, signer).cancelUnfunded(dealId);
   await tx.wait();
   return tx.hash;
 }
@@ -185,12 +230,7 @@ export async function disputeDeal(
   chainKey: ChainKey,
   dealId: string
 ): Promise<string> {
-  const deployment = DEPLOYMENTS[chainKey];
-  if (!deployment?.escrow) {
-    throw new Error(`No escrow deployment for chain ${chainKey}`);
-  }
-  const escrow = new Contract(deployment.escrow, ESCROW_ABI, signer);
-  const tx = await escrow.dispute(dealId);
+  const tx = await escrowFor(chainKey, signer).dispute(dealId);
   await tx.wait();
   return tx.hash;
 }
@@ -201,12 +241,7 @@ export async function signResolution(
   dealId: string,
   resolutionBps: number
 ): Promise<string> {
-  const deployment = DEPLOYMENTS[chainKey];
-  if (!deployment?.escrow) {
-    throw new Error(`No escrow deployment for chain ${chainKey}`);
-  }
-  const escrow = new Contract(deployment.escrow, ESCROW_ABI, signer);
-  const tx = await escrow.signResolution(dealId, resolutionBps);
+  const tx = await escrowFor(chainKey, signer).signResolution(dealId, resolutionBps);
   await tx.wait();
   return tx.hash;
 }
@@ -216,12 +251,7 @@ export async function resolveTimeout(
   chainKey: ChainKey,
   dealId: string
 ): Promise<string> {
-  const deployment = DEPLOYMENTS[chainKey];
-  if (!deployment?.escrow) {
-    throw new Error(`No escrow deployment for chain ${chainKey}`);
-  }
-  const escrow = new Contract(deployment.escrow, ESCROW_ABI, signer);
-  const tx = await escrow.resolveTimeout(dealId);
+  const tx = await escrowFor(chainKey, signer).resolveTimeout(dealId);
   await tx.wait();
   return tx.hash;
 }
@@ -231,12 +261,7 @@ export async function stake(
   chainKey: ChainKey,
   amount: string
 ): Promise<string> {
-  const deployment = DEPLOYMENTS[chainKey];
-  if (!deployment?.escrow) {
-    throw new Error(`No escrow deployment for chain ${chainKey}`);
-  }
-  const escrow = new Contract(deployment.escrow, ESCROW_ABI, signer);
-  const tx = await escrow.stake(parseUnits(amount, 2));
+  const tx = await escrowFor(chainKey, signer).stake(parseUnits(amount, TOKEN_DECIMALS));
   await tx.wait();
   return tx.hash;
 }
@@ -246,12 +271,7 @@ export async function unstake(
   chainKey: ChainKey,
   amount: string
 ): Promise<string> {
-  const deployment = DEPLOYMENTS[chainKey];
-  if (!deployment?.escrow) {
-    throw new Error(`No escrow deployment for chain ${chainKey}`);
-  }
-  const escrow = new Contract(deployment.escrow, ESCROW_ABI, signer);
-  const tx = await escrow.unstake(parseUnits(amount, 2));
+  const tx = await escrowFor(chainKey, signer).unstake(parseUnits(amount, TOKEN_DECIMALS));
   await tx.wait();
   return tx.hash;
 }

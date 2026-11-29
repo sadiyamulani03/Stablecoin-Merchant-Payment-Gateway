@@ -6,6 +6,6 @@ describe("frontend chain configuration",()=>{
   it("selects polygon-amoy for every chain",()=>expect(getChain("polygon-amoy")).toBe("polygon-amoy"));
   it("always returns polygon-amoy",()=>{expect(getChain(null)).toBe("polygon-amoy");expect(getChain("")).toBe("polygon-amoy");expect(getChain("mainnet")).toBe("polygon-amoy");});
   it("exposes the correct RPC URL",()=>{
-    expect(NETWORKS["polygon-amoy"].rpc).toBe("https://rpc-amoy.polygon.technology/");
+    expect(NETWORKS["polygon-amoy"].rpc).toBe("https://polygon-amoy.drpc.org");
   });
 });
