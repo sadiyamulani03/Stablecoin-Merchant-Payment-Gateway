@@ -6,7 +6,7 @@ Date: 2026-11-30 · Network: **Polygon Amoy (80002)**, Sepolia allowlisted but n
 
 | # | Requirement | Status | Evidence |
 |---|---|---|---|
-| 1 | All tests and CI green | **Met locally**; CI authored, not executed on a remote | `forge test` 69 pass · backend 34 pass / 4 skipped (MySQL) · frontend vitest 35 pass · Playwright 5 pass · both typechecks and lint clean, `next build` green. `.github/workflows/ci.yml` runs all of it; no GitHub run was possible from this machine. |
+| 1 | All tests and CI green | **Met locally**; CI authored, not executed on a remote | `forge test` 69 pass · backend 38 pass including the MySQL integration tests · frontend vitest 35 pass · Playwright 5 pass · both typechecks and lint clean, `next build` green · both Docker images build and run. `.github/workflows/ci.yml` runs all of it; no GitHub run was possible from this machine. |
 | 2 | Contracts verified on Amoy Polygonscan | **Not met** | Verified on **Sourcify** instead: `exact_match` for creation and runtime, 2026-11-30. Polygonscan verification requires an API key that was not available. Finish with: `forge verify-contract 0x5FCeCa6BF91E6b6db9c5F6602C1019132ac6e0aA src/TradeEscrow.sol:TradeEscrow --chain 80002 --verifier etherscan --verifier-url https://api.etherscan.io/v2/api --etherscan-api-key <KEY> --constructor-args $(cast abi-encode "constructor(address,address,uint16)" 0x06289D9c452369abcb9bc1b5D6Adf80982C5679C 0x81A4d25Ae3f981A67ab6098AA8Ea2b7B821d734E 100)` |
 | 3 | Coverage ≥ 95% on the escrow | **Met** | `TradeEscrow.sol`: **100% lines (135/135), 96.48% statements, 86.27% branches, 100% functions**. Remaining branches are constructor/dead guards. |
 | 4 | Zero unexplained Slither findings | **Not verified** | Slither is wired into CI (`fail-on: high`) but could not run here (no Python toolchain). Manual review is documented in `docs/SECURITY.md`; no finding is recorded as unexplained. Treat this as unverified, not clean. |
@@ -15,7 +15,7 @@ Date: 2026-11-30 · Network: **Polygon Amoy (80002)**, Sepolia allowlisted but n
 | 7 | No localStorage JWT | **Met** | Session is a JWT in the httpOnly `gateway_session` cookie. `localStorage` is not read or written anywhere in `frontend/app`, `frontend/components` or `frontend/lib`. |
 | 8 | No unused constants | **Met** | Removed `TASKS_LIMIT`; fee cap is `MAX_FEE_BPS = 500` and is used; staking and its constants are gone; unused wallet packages, i18n files and the x402 stub were deleted. |
 | 9 | Happy and dispute paths demoed on testnet with links | **Met** | Both paths executed on Amoy with real transactions; links in `docs/DEMO.md` and below. |
-| 10 | Fresh clone runs locally in under 10 minutes following the README | **Not measured end-to-end** | Each documented command was run and passed (install, prisma generate/validate, builds, tests, dev servers). A clean-clone timing was not performed; the first `npm install` is the slowest step. |
+| 10 | Fresh clone runs locally in under 10 minutes following the README | **Not measured end-to-end** | Each documented command was run and passed (install, migrate deploy on a fresh MySQL 8 database, builds, tests, both containers). A clean-clone timing was not performed; the first `npm install` and image pulls are the slowest steps. |
 
 ## What changed
 
@@ -115,7 +115,7 @@ Explorer: prefix every hash with `https://amoy.polygonscan.com/tx/` or `/address
 |---|---|
 | `forge test` | 69 passed |
 | `forge coverage` | TradeEscrow 100% lines / 96.48% statements / 86.27% branches / 100% functions |
-| Backend `npm test` | 34 passed, 4 skipped (require MySQL) |
+| Backend `npm test` (MySQL 8 container) | 38 passed, 0 skipped |
 | Backend `npm run typecheck`, `npm run lint` | clean |
 | Frontend `npm run typecheck`, `npm run lint`, `next build` | clean |
 | Frontend `vitest run` | 35 passed |
@@ -123,9 +123,9 @@ Explorer: prefix every hash with `https://amoy.polygonscan.com/tx/` or `/address
 | `node scripts/smoke-test.mjs` | script present; not run against a deployed API |
 | Slither | not run (no toolchain) |
 | Polygonscan verification | not attempted (no API key) |
-| Docker builds | not run |
+| Docker builds | both built; API `/health` 200 with DB connected, web served 200 with the app title |
 | `render.yaml` deploy | not run |
-| MySQL migrations | validated by `prisma validate`/`generate`; not applied (no local MySQL) |
+| MySQL migrations | `prisma migrate deploy` applied the init migration to an empty MySQL 8 container |
 
 ## Known gaps before a real launch
 

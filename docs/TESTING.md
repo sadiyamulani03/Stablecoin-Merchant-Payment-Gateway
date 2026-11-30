@@ -11,6 +11,8 @@ forge coverage --report summary --no-match-coverage "test/|script/"
 
 Current state (2026-11-30):
 
+- Backend: **38 tests pass with MySQL running** (34 unit/route + 4 integration).
+
 - **69 tests pass**, including fuzz tests on amount/bps/fee, two stateful invariants
   (solvency, no double settlement) and a reentrancy attack test.
 - `TradeEscrow.sol`: **100% lines, 96.5% statements, 86.3% branches, 100% functions**.
@@ -42,7 +44,16 @@ npm test --workspace backend
 - Indexer: confirmation lag, cursor resume, reorg rewind, foreign logs ignored.
 - Routes: role filtering, chain truth vs indexed fallback, 404/502/400 cases, stats, webhook HMAC
   accept/reject/duplicate/unknown chain, auth gates.
-- MySQL integration tests are skipped unless `DATABASE_URL` is set.
+- The four integration tests run against a real MySQL 8 when `DATABASE_URL` is set (they are
+  skipped otherwise). Verified with `infra/docker-compose.yml`:
+
+```bash
+docker compose -f infra/docker-compose.yml up -d mysql
+cd backend
+export DATABASE_URL="mysql://gateway:gatewaypassword@127.0.0.1:3306/stablecoin_gateway"
+npx prisma migrate deploy
+npm test          # 38 passed, 0 skipped
+```
 
 ## Frontend
 
