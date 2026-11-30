@@ -8,7 +8,7 @@ import { Alert, Badge, Card, Field, KeyValue, SkeletonLines } from "../../../com
 import { ToastStack, useToasts } from "../../../components/Toast";
 import { useSession } from "../../../components/SessionProvider";
 import { useWallet } from "../../../lib/useWallet";
-import { apiFetch, ApiError, errorMessage } from "../../../lib/api";
+import { apiFetch, errorMessage, isMissingRecord } from "../../../lib/api";
 import { DEFAULT_CHAIN, DEPLOYMENTS, NETWORKS } from "../../../lib/config";
 import { countdown, dealStatusMeta, formatDateTime, rolesFor, shortenAddress } from "../../../lib/format";
 import {
@@ -60,9 +60,11 @@ export default function DealDetailPage() {
       setDetail(next);
       setNotFound(false);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 404) {
+      // A 404 from an old backend is a missing route, not a missing deal.
+      if (isMissingRecord(error)) {
         setNotFound(true);
       } else {
+        setNotFound(false);
         setLoadError(errorMessage(error));
       }
     } finally {
@@ -180,7 +182,7 @@ export default function DealDetailPage() {
     return (
       <Shell>
         <Alert tone="danger" title="Could not load this deal">
-          {loadError || "Unknown error."}
+          {loadError || "The gateway API returned no data for this deal. Refresh the page and try again."}
         </Alert>
       </Shell>
     );

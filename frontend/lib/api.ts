@@ -5,13 +5,21 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
   readonly fieldErrors: OnboardingFieldErrors;
+  /// True when the reply came from the framework or the network rather than one of our handlers,
+  /// which means the backend is old or down. A 404 with this flag is not a missing resource.
+  readonly staleBackend: boolean;
 
-  constructor(message: string, status: number, options?: { code?: string; fieldErrors?: OnboardingFieldErrors }) {
+  constructor(
+    message: string,
+    status: number,
+    options?: { code?: string; fieldErrors?: OnboardingFieldErrors; staleBackend?: boolean }
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = options?.code;
     this.fieldErrors = options?.fieldErrors ?? {};
+    this.staleBackend = options?.staleBackend ?? false;
   }
 }
 
@@ -45,15 +53,27 @@ function isFrameworkNotFound(status: number, body: ErrorBody | null): boolean {
   return !code && !message && !body?.code;
 }
 
+function classifyFailure(
+  status: number,
+  contentType: string,
+  body: ErrorBody | null
+): { message: string; staleBackend: boolean } {
+  if (isFrameworkNotFound(status, body)) {
+    return { message: staleBackendMessage(status), staleBackend: true };
+  }
+  const error = body?.error?.trim();
+  const message = body?.message?.trim();
+  if (error || message) return { message: error || (message as string), staleBackend: false };
+  if (status >= 500 || !contentType.includes("application/json")) {
+    return { message: staleBackendMessage(status), staleBackend: true };
+  }
+  return { message: `The request failed with status ${status}.`, staleBackend: false };
+}
+
 /// Turns a failed response into a message a user can act on, and is the single place that decides
 /// whether a reply is a real API error or a stale/unreachable backend.
 export function apiFailureMessage(status: number, contentType: string, body: ErrorBody | null): string {
-  if (isFrameworkNotFound(status, body)) return staleBackendMessage(status);
-  const error = body?.error?.trim();
-  const message = body?.message?.trim();
-  if (error || message) return error || (message as string);
-  if (status >= 500 || !contentType.includes("application/json")) return staleBackendMessage(status);
-  return `The request failed with status ${status}.`;
+  return classifyFailure(status, contentType, body).message;
 }
 
 export async function describeApiFailure(response: Response): Promise<string> {
@@ -92,7 +112,9 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new ApiError("Cannot reach the gateway API. Check the backend URL and try again.", 0);
+    throw new ApiError("Cannot reach the gateway API. Check the backend URL and try again.", 0, {
+      staleBackend: true
+    });
   }
 
   const raw = await response.text();
@@ -108,9 +130,11 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
   if (!response.ok) {
     const body = (parsed && typeof parsed === "object" ? parsed : {}) as ErrorBody;
     const contentType = response.headers.get("content-type") ?? "";
-    throw new ApiError(apiFailureMessage(response.status, contentType, body), response.status, {
+    const failure = classifyFailure(response.status, contentType, body);
+    throw new ApiError(failure.message, response.status, {
       code: body.code,
-      fieldErrors: body.details?.fieldErrors
+      fieldErrors: body.details?.fieldErrors,
+      staleBackend: failure.staleBackend
     });
   }
 
@@ -121,4 +145,10 @@ export function errorMessage(error: unknown, fallback = "Something went wrong.")
   if (error instanceof ApiError) return error.message;
   if (error instanceof Error && error.message) return error.message;
   return fallback;
+}
+
+/// A 404 from the API only means the record is missing when the handler answered it itself;
+/// a framework route miss means the deployed backend is older than this build.
+export function isMissingRecord(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404 && !error.staleBackend;
 }

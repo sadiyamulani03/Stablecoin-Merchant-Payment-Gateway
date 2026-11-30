@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
-import {apiFetch, ApiError, describeApiFailure} from "../lib/api";
+import {apiFetch, ApiError, describeApiFailure, isMissingRecord} from "../lib/api";
 
 function response(status: number, body: string, contentType = "application/json") {
   return new Response(body, {status, headers: {"content-type": contentType}});
@@ -79,6 +79,9 @@ describe("apiFetch", () => {
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).message).toContain("unreachable or running an older build");
     expect((error as ApiError).status).toBe(404);
+    expect((error as ApiError).staleBackend).toBe(true);
+    // The deal page must show the outage alert, not a "Deal not found" card.
+    expect(isMissingRecord(error)).toBe(false);
   });
 
   it("keeps a real DEAL_NOT_FOUND reply and its code", async () => {
@@ -87,5 +90,15 @@ describe("apiFetch", () => {
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).message).toBe("Deal not found on chain.");
     expect((error as ApiError).code).toBe("DEAL_NOT_FOUND");
+    expect((error as ApiError).staleBackend).toBe(false);
+    expect(isMissingRecord(error)).toBe(true);
+  });
+
+  it("treats a network failure as an unreachable backend", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
+    const error = await apiFetch("/api/deals").catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).staleBackend).toBe(true);
+    expect(isMissingRecord(error)).toBe(false);
   });
 });

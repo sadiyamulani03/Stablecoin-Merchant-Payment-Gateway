@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Shell from "../../components/Shell";
 import { Alert, Badge, Card, KeyValue, SkeletonLines } from "../../components/ui";
 import { useSession } from "../../components/SessionProvider";
-import { apiFetch } from "../../lib/api";
+import { apiFetch, errorMessage } from "../../lib/api";
 import { CHAIN_KEYS, DEFAULT_CHAIN, DEPLOYMENTS, NETWORKS, TOKEN_SYMBOL } from "../../lib/config";
 import { formatDateTime, shortenAddress } from "../../lib/format";
 import type { MerchantProfile } from "../../lib/types";
@@ -24,9 +24,7 @@ export default function Settings() {
     }
     void apiFetch<{merchant: MerchantProfile | null}>("/api/auth/me")
       .then((response) => setProfile(response.merchant))
-      .catch((loadError: unknown) =>
-        setError(loadError instanceof Error ? loadError.message : "Could not load your profile.")
-      );
+      .catch((loadError: unknown) => setError(errorMessage(loadError, "Could not load your profile.")));
   }, [isResolved, router, session]);
 
   if (!isResolved || !session) {
