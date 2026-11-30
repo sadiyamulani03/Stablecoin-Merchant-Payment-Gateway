@@ -29,19 +29,45 @@ type ErrorBody = {
   details?: { formErrors?: string[]; fieldErrors?: OnboardingFieldErrors };
 };
 
-/// Turns a failed response into a message a user can act on. A 404 or an HTML body almost always
-/// means the proxy target is an old backend or the API is down, not that the route is wrong.
+function staleBackendMessage(status: number): string {
+  return `The gateway API is unreachable or running an older build (HTTP ${status}). Deploy the current backend, then try again.`;
+}
+
+/// Fastify answers an unknown route with `{"message":"Route POST:/api/auth/nonce not found","error":"Not Found"}`.
+/// That reply comes from the framework, not from our handlers, so it means the deployed build predates
+/// the route. Handler 404s (`DEAL_NOT_FOUND`) carry their own message and are passed through untouched.
+function isFrameworkNotFound(status: number, body: ErrorBody | null): boolean {
+  if (status !== 404) return false;
+  const code = body?.error?.trim() ?? "";
+  const message = body?.message?.trim() ?? "";
+  if (/^not found$/i.test(code)) return true;
+  if (/^route\b.*\bnot found$/i.test(message)) return true;
+  return !code && !message && !body?.code;
+}
+
+/// Turns a failed response into a message a user can act on, and is the single place that decides
+/// whether a reply is a real API error or a stale/unreachable backend.
+export function apiFailureMessage(status: number, contentType: string, body: ErrorBody | null): string {
+  if (isFrameworkNotFound(status, body)) return staleBackendMessage(status);
+  const error = body?.error?.trim();
+  const message = body?.message?.trim();
+  if (error || message) return error || (message as string);
+  if (status >= 500 || !contentType.includes("application/json")) return staleBackendMessage(status);
+  return `The request failed with status ${status}.`;
+}
+
 export async function describeApiFailure(response: Response): Promise<string> {
   const contentType = response.headers.get("content-type") ?? "";
-  if (contentType.includes("application/json")) {
-    const body = (await response.json().catch(() => null)) as ErrorBody | null;
-    const message = body?.error || body?.message;
-    if (message) return message;
+  const text = await response.text().catch(() => "");
+  let body: ErrorBody | null = null;
+  if (text && contentType.includes("application/json")) {
+    try {
+      body = JSON.parse(text) as ErrorBody;
+    } catch {
+      body = null;
+    }
   }
-  if (response.status === 404 || !contentType.includes("application/json") || response.status >= 500) {
-    return `The gateway API is unreachable or running an older build (HTTP ${response.status}). Deploy the current backend, then try again.`;
-  }
-  return `The request failed with status ${response.status}.`;
+  return apiFailureMessage(response.status, contentType, body);
 }
 
 /// Every API call carries the httpOnly session cookie; the page never handles a bearer token.
@@ -80,15 +106,9 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
   }
 
   if (!response.ok) {
-    const body = (parsed ?? {}) as ErrorBody;
+    const body = (parsed && typeof parsed === "object" ? parsed : {}) as ErrorBody;
     const contentType = response.headers.get("content-type") ?? "";
-    const message =
-      body.error ||
-      body.message ||
-      (response.status === 404 || !contentType.includes("application/json")
-        ? `The gateway API is unreachable or running an older build (HTTP ${response.status}). Deploy the current backend, then try again.`
-        : `The request failed with status ${response.status}.`);
-    throw new ApiError(message, response.status, {
+    throw new ApiError(apiFailureMessage(response.status, contentType, body), response.status, {
       code: body.code,
       fieldErrors: body.details?.fieldErrors
     });
