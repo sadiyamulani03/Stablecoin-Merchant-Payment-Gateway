@@ -122,10 +122,31 @@ Vercel holds no database credentials at all; the frontend only knows `NEXT_PUBLI
 - Root directory: `frontend`
 - Install: `npm install`
 - Build: `npm run build` (the prebuild script syncs `deployments/`)
-- Env: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_DEFAULT_CHAIN`
+- Env: `API_PROXY_TARGET`, `NEXT_PUBLIC_DEFAULT_CHAIN`
+
+### Same-origin API proxy
+
+In production the browser calls the app's own `/api/*`; `next.config.ts` rewrites that to
+`API_PROXY_TARGET` (a **server-side** variable, not `NEXT_PUBLIC_*`). This keeps the session cookie
+first-party, so sign-in works even when the browser blocks third-party cookies:
+
+```
+API_PROXY_TARGET=https://stablecoin-gateway-api-rb84.onrender.com
+```
+
+Consequences:
+
+- Do **not** set `NEXT_PUBLIC_API_URL` in production. If it is set, the bundle still calls the API
+  cross-origin and the proxy is bypassed. It is only used for local development.
+- `AUTH_DOMAIN` on the API must still be the browser origin (the Vercel host), because the SIWE
+  message is signed for that domain even though the request is proxied.
+- `CORS_ORIGIN` is no longer exercised by the browser in this setup, but keep it pointed at the Vercel
+  origin for direct API consumers.
+- Locally nothing changes: `next dev` calls `http://localhost:4000` directly unless
+  `NEXT_PUBLIC_API_URL` is set.
 
 Never put `DATABASE_URL`, `JWT_SECRET`, `WEBHOOK_SECRET` or any key in `NEXT_PUBLIC_*`; those values
-are inlined into the browser bundle.
+are inlined into the browser bundle. `API_PROXY_TARGET` is only read on the server.
 
 ## 5. Docker
 

@@ -89,7 +89,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       {misconfigured ? (
         <div className="notice" style={{ margin: "16px 0 0" }}>
           {!API_URL_CONFIGURED
-            ? "Backend API URL is not configured. Set NEXT_PUBLIC_API_URL."
+            ? "Backend API is not configured. In production set API_PROXY_TARGET; locally set NEXT_PUBLIC_API_URL."
             : "Contract addresses are missing from deployments/<chainId>.json. Run the deploy script and sync."}
         </div>
       ) : null}

@@ -1,4 +1,5 @@
 import type { BrowserProvider } from "ethers";
+import { describeApiFailure } from "./api";
 import { API_URL, DEFAULT_CHAIN, NETWORKS } from "./config";
 
 export type Session = { walletAddress: string; merchantId: string | null };
@@ -8,7 +9,6 @@ type NonceResponse = { nonce: string; domain: string; chainId: number; expiresAt
 /// The session lives in an httpOnly cookie set by the API. Nothing auth-related is written to
 /// localStorage or sessionStorage, so a script on the page cannot read the token.
 export async function fetchSession(): Promise<Session | null> {
-  if (!API_URL) return null;
   try {
     const response = await fetch(`${API_URL}/api/auth/me`, { credentials: "include" });
     if (!response.ok) return null;
@@ -40,7 +40,6 @@ Issued At: ${input.issuedAt}`;
 }
 
 export async function signInWithWallet(address: string, provider: BrowserProvider): Promise<Session> {
-  if (!API_URL) throw new Error("The gateway API URL is not configured.");
   const nonceResponse = await fetch(`${API_URL}/api/auth/nonce`, {
     method: "POST",
     credentials: "include",
@@ -48,8 +47,7 @@ export async function signInWithWallet(address: string, provider: BrowserProvide
     body: JSON.stringify({ address })
   });
   if (!nonceResponse.ok) {
-    const body = (await nonceResponse.json().catch(() => ({}))) as { error?: string };
-    throw new Error(body.error || "Could not start the sign-in challenge.");
+    throw new Error(await describeApiFailure(nonceResponse));
   }
   const { nonce, domain, chainId } = (await nonceResponse.json()) as NonceResponse;
 
@@ -70,19 +68,20 @@ export async function signInWithWallet(address: string, provider: BrowserProvide
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ message, signature })
   });
+  if (!verifyResponse.ok) {
+    throw new Error(await describeApiFailure(verifyResponse));
+  }
   const body = (await verifyResponse.json().catch(() => ({}))) as {
     walletAddress?: string;
     merchantId?: string;
-    error?: string;
   };
-  if (!verifyResponse.ok || !body.walletAddress) {
-    throw new Error(body.error || "Signature verification failed.");
+  if (!body.walletAddress) {
+    throw new Error("The gateway API returned an unexpected answer. It may be running an older build.");
   }
   return { walletAddress: body.walletAddress, merchantId: body.merchantId ?? null };
 }
 
 export async function signOutRequest(): Promise<void> {
-  if (!API_URL) return;
   await fetch(`${API_URL}/api/auth/logout`, { method: "POST", credentials: "include" }).catch(() => undefined);
 }
 

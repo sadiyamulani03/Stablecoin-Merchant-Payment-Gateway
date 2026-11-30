@@ -29,15 +29,23 @@ type ErrorBody = {
   details?: { formErrors?: string[]; fieldErrors?: OnboardingFieldErrors };
 };
 
+/// Turns a failed response into a message a user can act on. A 404 or an HTML body almost always
+/// means the proxy target is an old backend or the API is down, not that the route is wrong.
+export async function describeApiFailure(response: Response): Promise<string> {
+  const contentType = response.headers.get("content-type") ?? "";
+  if (contentType.includes("application/json")) {
+    const body = (await response.json().catch(() => null)) as ErrorBody | null;
+    const message = body?.error || body?.message;
+    if (message) return message;
+  }
+  if (response.status === 404 || !contentType.includes("application/json") || response.status >= 500) {
+    return `The gateway API is unreachable or running an older build (HTTP ${response.status}). Deploy the current backend, then try again.`;
+  }
+  return `The request failed with status ${response.status}.`;
+}
+
 /// Every API call carries the httpOnly session cookie; the page never handles a bearer token.
 export async function apiFetch<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-  if (!API_URL) {
-    throw new ApiError(
-      "The gateway API URL is not configured. Set NEXT_PUBLIC_API_URL and rebuild the frontend.",
-      0
-    );
-  }
-
   const headers: Record<string, string> = { Accept: "application/json" };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (options.headers) Object.assign(headers, options.headers);
@@ -73,7 +81,13 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
 
   if (!response.ok) {
     const body = (parsed ?? {}) as ErrorBody;
-    const message = body.error || body.message || `The request failed with status ${response.status}.`;
+    const contentType = response.headers.get("content-type") ?? "";
+    const message =
+      body.error ||
+      body.message ||
+      (response.status === 404 || !contentType.includes("application/json")
+        ? `The gateway API is unreachable or running an older build (HTTP ${response.status}). Deploy the current backend, then try again.`
+        : `The request failed with status ${response.status}.`);
     throw new ApiError(message, response.status, {
       code: body.code,
       fieldErrors: body.details?.fieldErrors

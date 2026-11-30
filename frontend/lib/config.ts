@@ -2,13 +2,16 @@ import deploymentFile from "./deployments.json";
 
 const configuredApiUrl = (process.env.NEXT_PUBLIC_API_URL || "").trim();
 
-export const API_URL = configuredApiUrl
-  ? configuredApiUrl.replace(/\/+$/, "")
-  : process.env.NODE_ENV === "production"
+/// In production the app calls its own `/api/*`, which next.config.ts rewrites to the backend, so
+/// requests and the session cookie are same-origin. Local development talks to the API directly.
+export const API_URL =
+  process.env.NODE_ENV === "production"
     ? ""
-    : "http://localhost:4000";
+    : configuredApiUrl
+      ? configuredApiUrl.replace(/\/+$/, "")
+      : "http://localhost:4000";
 
-export const API_URL_CONFIGURED = API_URL.length > 0;
+export const API_URL_CONFIGURED = process.env.NODE_ENV === "production" || API_URL.length > 0;
 
 type DeploymentEntry = (typeof deploymentFile.chains)[number];
 
