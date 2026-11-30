@@ -53,7 +53,8 @@ contract DemoFlow is Script {
 
     function _happyPath(uint256 exporterPk) internal {
         uint64 deadline = uint64(block.timestamp + 30 days);
-        bytes32 id = escrow.computeDealId(exporter, importer, AMOUNT, deadline, WINDOW, arbiter, keccak256("happy"));
+        bytes32 id =
+            escrow.computeDealId(exporter, importer, AMOUNT, deadline, WINDOW, arbiter, keccak256("happy"));
 
         vm.startBroadcast(exporterPk);
         escrow.openDeal(importer, AMOUNT, deadline, WINDOW, arbiter, keccak256("happy"));
@@ -76,7 +77,8 @@ contract DemoFlow is Script {
 
     function _disputePath(uint256 exporterPk) internal {
         uint64 deadline = uint64(block.timestamp + 30 days);
-        bytes32 id = escrow.computeDealId(exporter, importer, AMOUNT, deadline, WINDOW, arbiter, keccak256("dispute"));
+        bytes32 id =
+            escrow.computeDealId(exporter, importer, AMOUNT, deadline, WINDOW, arbiter, keccak256("dispute"));
 
         vm.startBroadcast(exporterPk);
         escrow.openDeal(importer, AMOUNT, deadline, WINDOW, arbiter, keccak256("dispute"));
@@ -106,15 +108,12 @@ contract DemoFlow is Script {
         uint64 deadline = uint64(block.timestamp + 30 days);
 
         vm.startBroadcast(exporterPk);
-        bytes32 unfunded = escrow.openDeal(
-            importer, 250_000, deadline, WINDOW, arbiter, keccak256("seed-unfunded")
-        );
-        bytes32 funded = escrow.openDeal(
-            importer, 375_000, deadline, WINDOW, arbiter, keccak256("seed-funded")
-        );
-        bytes32 shipped = escrow.openDeal(
-            importer, 500_000, deadline, WINDOW, arbiter, keccak256("seed-shipped")
-        );
+        bytes32 unfunded =
+            escrow.openDeal(importer, 250_000, deadline, WINDOW, arbiter, keccak256("seed-unfunded"));
+        bytes32 funded =
+            escrow.openDeal(importer, 375_000, deadline, WINDOW, arbiter, keccak256("seed-funded"));
+        bytes32 shipped =
+            escrow.openDeal(importer, 500_000, deadline, WINDOW, arbiter, keccak256("seed-shipped"));
         vm.stopBroadcast();
 
         vm.startBroadcast(IMPORTER_PK);

@@ -253,9 +253,7 @@ contract TradeEscrowTest is Test {
         vm.prank(importer);
         vm.expectRevert(
             abi.encodeWithSelector(
-                TradeEscrow.WrongStatus.selector,
-                TradeEscrow.Status.Unfunded,
-                TradeEscrow.Status.Funded
+                TradeEscrow.WrongStatus.selector, TradeEscrow.Status.Unfunded, TradeEscrow.Status.Funded
             )
         );
         escrow.fund(dealId);
@@ -315,9 +313,7 @@ contract TradeEscrowTest is Test {
         vm.prank(exporter);
         vm.expectRevert(
             abi.encodeWithSelector(
-                TradeEscrow.WrongStatus.selector,
-                TradeEscrow.Status.Funded,
-                TradeEscrow.Status.Unfunded
+                TradeEscrow.WrongStatus.selector, TradeEscrow.Status.Funded, TradeEscrow.Status.Unfunded
             )
         );
         escrow.markShipped(dealId, bytes32(0));
@@ -357,9 +353,7 @@ contract TradeEscrowTest is Test {
         vm.prank(importer);
         vm.expectRevert(
             abi.encodeWithSelector(
-                TradeEscrow.WrongStatus.selector,
-                TradeEscrow.Status.Shipped,
-                TradeEscrow.Status.Funded
+                TradeEscrow.WrongStatus.selector, TradeEscrow.Status.Shipped, TradeEscrow.Status.Funded
             )
         );
         escrow.approve(dealId);
@@ -744,12 +738,8 @@ contract TradeEscrowTest is Test {
     function testFuzz_SplitNeverStrandsDust(uint96 amount, uint16 bps, uint16 fee) public {
         bps = uint16(bound(bps, 0, 10_000));
         fee = uint16(bound(fee, 0, 500));
-        (uint96 toExporter, uint96 toImporter, uint96 feeAmount) = escrow.previewSettlement(
-            amount,
-            bps,
-            fee,
-            true
-        );
+        (uint96 toExporter, uint96 toImporter, uint96 feeAmount) =
+            escrow.previewSettlement(amount, bps, fee, true);
         assertEq(uint256(toExporter) + toImporter + feeAmount, uint256(amount));
     }
 
@@ -759,20 +749,18 @@ contract TradeEscrowTest is Test {
         assertEq(uint256(toExporter), uint256(amount) - feeAmount);
     }
 
-    function testFuzz_OpenDealAcceptsValidBounds(
-        uint96 amount,
-        uint32 deadlineSecs,
-        uint32 windowSecs
-    ) public {
+    function testFuzz_OpenDealAcceptsValidBounds(uint96 amount, uint32 deadlineSecs, uint32 windowSecs)
+        public
+    {
         amount = uint96(bound(amount, 1, type(uint96).max));
-        uint64 deadline = uint64(block.timestamp + bound(deadlineSecs, 1, uint256(escrow.MAX_DEADLINE_SECONDS())));
+        uint64 deadline =
+            uint64(block.timestamp + bound(deadlineSecs, 1, uint256(escrow.MAX_DEADLINE_SECONDS())));
         uint64 window = uint64(bound(windowSecs, 0, uint256(escrow.MAX_DISPUTE_WINDOW())));
 
         vm.prank(exporter);
         bytes32 dealId = escrow.openDeal(importer, amount, deadline, window, arbiter, bytes32("f"));
         assertEq(escrow.getDeal(dealId).amount, amount);
     }
-
 }
 
 /// @dev Drives random-but-valid lifecycle actions so the invariant sees real transitions.
@@ -785,7 +773,13 @@ contract EscrowHandler is Test {
     bytes32[] public ids;
     uint256 public salt;
 
-    constructor(TradeEscrow escrow_, MockDDSC token_, address importer_, address exporter_, address arbiter_) {
+    constructor(
+        TradeEscrow escrow_,
+        MockDDSC token_,
+        address importer_,
+        address exporter_,
+        address arbiter_
+    ) {
         escrow = escrow_;
         token = token_;
         importer = importer_;
@@ -867,9 +861,8 @@ contract TradeEscrowInvariantTest is Test {
             TradeEscrow.Deal memory d = escrow.getDeal(handler.ids(i));
             // Only funded money sits in the escrow contract.
             if (
-                d.status == TradeEscrow.Status.Funded ||
-                d.status == TradeEscrow.Status.Shipped ||
-                d.status == TradeEscrow.Status.Disputed
+                d.status == TradeEscrow.Status.Funded || d.status == TradeEscrow.Status.Shipped
+                    || d.status == TradeEscrow.Status.Disputed
             ) {
                 sum += d.amount;
             }

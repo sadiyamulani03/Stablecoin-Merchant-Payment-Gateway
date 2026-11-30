@@ -75,7 +75,9 @@ contract TradeEscrow is Ownable, Pausable, ReentrancyGuard {
         uint16 feeBps
     );
     event DealFunded(bytes32 indexed dealId, address indexed importer, uint96 amount);
-    event DealShipped(bytes32 indexed dealId, address indexed exporter, bytes32 evidenceHash, uint64 shippedAt);
+    event DealShipped(
+        bytes32 indexed dealId, address indexed exporter, bytes32 evidenceHash, uint64 shippedAt
+    );
     event DealApproved(bytes32 indexed dealId, address indexed signer, bool byArbiter);
     event DealDisputed(bytes32 indexed dealId, address indexed raisedBy, uint64 disputedAt);
     event ResolutionSigned(bytes32 indexed dealId, address indexed arbiter, uint16 resolutionBps);
@@ -167,7 +169,9 @@ contract TradeEscrow is Ownable, Pausable, ReentrancyGuard {
         bytes32 salt
     ) external whenNotPaused returns (bytes32 dealId) {
         if (importer == address(0) || arbiter == address(0)) revert ZeroAddress();
-        if (importer == msg.sender || arbiter == msg.sender || arbiter == importer) revert PartiesNotDistinct();
+        if (importer == msg.sender || arbiter == msg.sender || arbiter == importer) {
+            revert PartiesNotDistinct();
+        }
         if (amount == 0) revert AmountZero();
         if (exportDeadline <= block.timestamp) revert DeadlineInPast();
         if (exportDeadline > block.timestamp + MAX_DEADLINE_SECONDS) revert DeadlineTooFar();
@@ -206,16 +210,7 @@ contract TradeEscrow is Ownable, Pausable, ReentrancyGuard {
             evidenceHash: bytes32(0)
         });
 
-        emit DealOpened(
-            dealId,
-            msg.sender,
-            importer,
-            arbiter,
-            amount,
-            exportDeadline,
-            disputeWindow,
-            feeBps
-        );
+        emit DealOpened(dealId, msg.sender, importer, arbiter, amount, exportDeadline, disputeWindow, feeBps);
     }
 
     /// @notice Importer locks the deal amount in escrow.
@@ -357,20 +352,19 @@ contract TradeEscrow is Ownable, Pausable, ReentrancyGuard {
         address arbiter,
         bytes32 salt
     ) external view returns (bytes32) {
-        return
-            keccak256(
-                abi.encode(
-                    block.chainid,
-                    address(this),
-                    exporter,
-                    importer,
-                    amount,
-                    exportDeadline,
-                    disputeWindow,
-                    arbiter,
-                    salt
-                )
-            );
+        return keccak256(
+            abi.encode(
+                block.chainid,
+                address(this),
+                exporter,
+                importer,
+                amount,
+                exportDeadline,
+                disputeWindow,
+                arbiter,
+                salt
+            )
+        );
     }
 
     /// @notice Splits `amount` by `resolutionBps` (the importer's share) and the snapshotted fee.
@@ -401,21 +395,13 @@ contract TradeEscrow is Ownable, Pausable, ReentrancyGuard {
         if (d.exporter == address(0)) revert DealNotFound();
     }
 
-    function _settle(
-        bytes32 dealId,
-        Deal storage d,
-        uint16 resolutionBps_,
-        bool chargeFee,
-        address settledBy
-    ) private {
+    function _settle(bytes32 dealId, Deal storage d, uint16 resolutionBps_, bool chargeFee, address settledBy)
+        private
+    {
         if (d.status == Status.Settled || d.status == Status.Cancelled) revert NothingToSettle();
 
-        (uint96 toExporter, uint96 toImporter, uint96 fee) = previewSettlement(
-            d.amount,
-            resolutionBps_,
-            d.feeBps,
-            chargeFee
-        );
+        (uint96 toExporter, uint96 toImporter, uint96 fee) =
+            previewSettlement(d.amount, resolutionBps_, d.feeBps, chargeFee);
 
         d.amount = 0;
         d.status = Status.Settled;
