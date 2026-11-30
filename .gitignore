@@ -35,3 +35,7 @@ backend/test_simple.js
 frontend/verify_frontend.mjs
 
 .DS_Store
+
+# Local tool binaries and logs
+contracts/*.exe
+*.log

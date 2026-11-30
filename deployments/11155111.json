@@ -1,0 +1,20 @@
+{
+  "chainId": 11155111,
+  "key": "ethereum-sepolia",
+  "name": "Ethereum Sepolia",
+  "nativeCurrency": "ETH",
+  "rpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
+  "explorer": "https://sepolia.etherscan.io",
+  "token": {
+    "address": "",
+    "symbol": "mDDSC",
+    "decimals": 2
+  },
+  "escrow": {
+    "address": "",
+    "deployer": "",
+    "blockNumber": 0,
+    "txHash": ""
+  },
+  "deployedAt": ""
+}

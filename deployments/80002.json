@@ -1,0 +1,20 @@
+{
+  "chainId": 80002,
+  "key": "polygon-amoy",
+  "name": "Polygon Amoy",
+  "nativeCurrency": "POL",
+  "rpcUrl": "https://polygon-amoy-bor-rpc.publicnode.com",
+  "explorer": "https://amoy.polygonscan.com",
+  "token": {
+    "address": "0x06289D9c452369abcb9bc1b5D6Adf80982C5679C",
+    "symbol": "mDDSC",
+    "decimals": 2
+  },
+  "escrow": {
+    "address": "0x5FCeCa6BF91E6b6db9c5F6602C1019132ac6e0aA",
+    "deployer": "0x81A4d25Ae3f981A67ab6098AA8Ea2b7B821d734E",
+    "blockNumber": 54206500,
+    "txHash": "0x67aefda6fbb5b8f3a170628a957b90756e400f24ff413ca2fb6ebf72463d2900"
+  },
+  "deployedAt": "2026-11-30T09:01:21.036Z"
+}
