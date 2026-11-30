@@ -18,8 +18,6 @@ model Merchant {
   status               String   @default("testnet_active")
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
-
-  @@index([walletAddress])
 }
 
 model SiweNonce {
@@ -91,6 +89,4 @@ model WebhookEvent {
   payloadHash String
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
-
-  @@index([eventId])
 }

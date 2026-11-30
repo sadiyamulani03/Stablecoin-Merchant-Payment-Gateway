@@ -12,18 +12,16 @@ ARG NEXT_PUBLIC_API_URL
 ARG NEXT_PUBLIC_DEFAULT_CHAIN=polygon-amoy
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_DEFAULT_CHAIN=$NEXT_PUBLIC_DEFAULT_CHAIN
-RUN npm run build --workspace frontend
+RUN npm run build --workspace frontend && npm prune --omit=dev
 
 FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
-COPY package.json package-lock.json ./
-COPY frontend/package.json frontend/
-RUN npm ci --workspace frontend --omit=dev --ignore-scripts && npm cache clean --force
+COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/frontend/.next frontend/.next
 COPY --from=build /app/frontend/next.config.ts frontend/next.config.ts
 COPY --from=build /app/frontend/package.json frontend/package.json
 EXPOSE 3000
 USER node
 WORKDIR /app/frontend
-CMD ["npx", "next", "start", "-H", "0.0.0.0", "-p", "3000"]
+CMD ["node", "../node_modules/next/dist/bin/next", "start", "-H", "0.0.0.0", "-p", "3000"]

@@ -12,7 +12,6 @@ CREATE TABLE `Merchant` (
     `updatedAt` DATETIME(3) NOT NULL,
 
     UNIQUE INDEX `Merchant_walletAddress_key`(`walletAddress`),
-    INDEX `Merchant_walletAddress_idx`(`walletAddress`),
     PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
@@ -94,7 +93,6 @@ CREATE TABLE `WebhookEvent` (
     `updatedAt` DATETIME(3) NOT NULL,
 
     UNIQUE INDEX `WebhookEvent_eventId_key`(`eventId`),
-    INDEX `WebhookEvent_eventId_idx`(`eventId`),
     PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
