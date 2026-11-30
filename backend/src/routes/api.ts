@@ -147,7 +147,9 @@ export async function registerRoutes(app: FastifyInstance) {
         reply.setCookie(SESSION_COOKIE, token, {
           httpOnly: true,
           secure: process.env.NODE_ENV === "production",
-          sameSite: "lax",
+          // The app and API are separate sites (vercel.app vs onrender.com) in production, so a
+          // Lax cookie would be dropped on the credentialed XHR that follows sign-in.
+          sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
           path: "/",
           maxAge: 12 * 60 * 60,
         });
