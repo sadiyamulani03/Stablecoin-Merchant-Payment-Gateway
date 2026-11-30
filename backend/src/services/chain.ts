@@ -1,5 +1,5 @@
 import {Contract, JsonRpcProvider, ZeroAddress, formatUnits, type Log} from "ethers";
-import {getChain, type ChainConfig} from "../config/chains.js";
+import {type ChainConfig} from "../config/chains.js";
 
 export const DEAL_STATUS = [
   "Unfunded",

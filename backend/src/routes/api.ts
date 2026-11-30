@@ -1,7 +1,7 @@
 import type {FastifyInstance} from "fastify";
 import {z} from "zod";
 import crypto from "node:crypto";
-import {formatUnits, isAddress} from "ethers";
+import {formatUnits} from "ethers";
 import {prisma, isDbConnected} from "../lib/prisma.js";
 import {CHAINS, defaultChain, getChain} from "../config/chains.js";
 import {getOnchainDeal} from "../services/chain.js";

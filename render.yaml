@@ -20,21 +20,19 @@ services:
         value: info
       - key: CORS_ORIGIN
         sync: false
+      - key: AUTH_DOMAIN
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: WEBHOOK_SECRET
         generateValue: true
-      - key: DEFAULT_CHAIN
+      - key: DEFAULT_CHAIN_KEY
         value: polygon-amoy
-      - key: FRONTEND_URL
-        sync: false
       - key: POLYGON_AMOY_RPC_URL
         sync: false
-      - key: POLYGON_AMOY_TOKEN_ADDRESS
-        value: 0x06289D9c452369abcb9bc1b5D6Adf80982C5679C
-      - key: POLYGON_AMOY_ESCROW_ADDRESS
-        value: 0x1774e09397f5f5c258E695c691A309bFf42c906d
-      - key: POLYGON_AMOY_PRIVATE_KEY
-        sync: false
+      - key: INDEXER_ENABLED
+        value: "true"
+      - key: INDEXER_CONFIRMATIONS
+        value: "5"
