@@ -253,7 +253,7 @@ export default function NewDealPage() {
               </p>
             )}
 
-            <button className="btn" type="submit" disabled={busy || !wallet}>
+            <button className="btn" type="submit" disabled={busy}>
               {busy ? "Opening…" : "Open deal"}
             </button>
           </form>

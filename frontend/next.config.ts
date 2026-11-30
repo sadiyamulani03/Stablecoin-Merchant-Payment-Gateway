@@ -1,20 +1,10 @@
 import type { NextConfig } from "next";
 
-/// The optional x402 payment entry points imported by the Base Account connector. Nothing in the
-/// merchant portal pays over x402, so they resolve to a stub instead of four extra packages.
-const X402_STUB = "./lib/x402-unused.ts";
-
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  turbopack: {
-    resolveAlias: {
-      "@x402/core/client": X402_STUB,
-      "@x402/evm": X402_STUB,
-      "@x402/evm/exact/client": X402_STUB,
-      "@x402/evm/upto/client": X402_STUB,
-      "@x402/svm/exact/client": X402_STUB
-    }
-  }
+  // The E2E suite drives the dev server over 127.0.0.1; Next blocks cross-origin dev assets by
+  // default, which would stop the client bundle from hydrating.
+  allowedDevOrigins: ["127.0.0.1", "localhost"]
 };
 
 export default nextConfig;
