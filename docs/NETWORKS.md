@@ -1,41 +1,45 @@
-# Network configuration
+# Networks
 
-## Polygon Amoy
+Deployment data is the single source of truth: `deployments/<chainId>.json`.
 
-- Chain ID: 80002
-- RPC: https://polygon-amoy.drpc.org (the former `rpc-amoy.polygon.technology` host no longer resolves)
-- Native token: POL (wallets/docs may still label old faucet balances MATIC)
-- Explorer: https://amoy.polygonscan.com/
-- Faucet: https://faucet.polygon.technology/
+## Polygon Amoy — primary
 
-This product runs a single deployment of `TradeEscrow` on Polygon Amoy. Set that deployment's address in both backend `.env` and frontend `.env.local`.
-
-## Current deployment
-
-`TradeEscrow` is deployed once, on Polygon Amoy, as the non-custodial export escrow for the product.
-
-| Contract | Polygon Amoy (80002) |
+| Field | Value |
 |---|---|
-| TradeEscrow | `0x1774e09397f5f5c258E695c691A309bFf42c906d` |
+| Chain ID | 80002 (`0x13882`) |
+| RPC | `https://polygon-amoy-bor-rpc.publicnode.com` |
+| Explorer | https://amoy.polygonscan.com |
+| Native currency | POL |
+| TradeEscrow | `0x5FCeCa6BF91E6b6db9c5F6602C1019132ac6e0aA` |
+| Token (mDDSC) | `0x06289D9c452369abcb9bc1b5D6Adf80982C5679C` |
+| Deployment block | 54206500 |
+| Deploy tx | `0x67aefda6fbb5b8f3a170628a957b90756e400f24ff413ca2fb6ebf72463d2900` |
+| Verification | Sourcify `exact_match` |
 
-Backend environment variables that carry this value:
+RPC notes from this build:
 
-| Contract | Backend variable | Frontend variable |
-|---|---|---|
-| TradeEscrow | `POLYGON_AMOY_ESCROW_ADDRESS` | `NEXT_PUBLIC_POLYGON_ESCROW_ADDRESS` |
+| Endpoint | Result |
+|---|---|
+| `polygon-amoy-bor-rpc.publicnode.com` | works (use this) |
+| `polygon-amoy.drpc.org` | intermittent `Request timeout on the free plan` |
+| `rpc-amoy.polygon.technology` | DNS did not resolve |
+| `polygon-amoy.g.alchemy.com` | requires a key |
 
-## RPC endpoints and credentials
+## Ethereum Sepolia — optional
 
-`POLYGON_AMOY_RPC_URL` normally points at a provider URL that embeds an API key
-(for example an Alchemy app key). Treat it as a secret: keep it in the backend `.env` only, mark
-it `sync: false` in `render.yaml`, and never commit it. Rotate the key before sharing the
-repository or deploying to a hosted platform.
+| Field | Value |
+|---|---|
+| Chain ID | 11155111 |
+| RPC | `https://ethereum-sepolia-rpc.publicnode.com` |
+| Explorer | https://sepolia.etherscan.io |
+| Deployment | none (empty `deployments/11155111.json`) |
 
-## Administrative controls
+The chain is allowlisted so the product is chain-agnostic, but there is no deployment and the UI marks
+it as not deployed. Adding it is the same deploy + `sync-deployment.mjs` flow with chain id 11155111.
 
-`TradeEscrow` is an OpenZeppelin `Ownable` contract. The current owner is
-the deployer account. Ownership transfer is **single-step and immediate** (`transferOwnership`), so
-verify the destination address before broadcasting. `TradeEscrow` exposes stake/unstake for exporters and the
-escrow release functions above; it does **not** expose `setTreasury` (the escrow token address is fixed
-at construction). The test escrow token has no owner and its `mint` function is intentionally unrestricted
-on testnets.
+## Adding a chain
+
+1. Add an entry to `CHAIN_META` in `backend/src/config/chains.ts` (key, id, explorer, RPC env var).
+2. Deploy with `--chain-id <id>` and run `node scripts/sync-deployment.mjs <id>`.
+3. Run `node scripts/sync-frontend-deployments.mjs` (also runs automatically on dev/build).
+4. Confirm `GET /api/chains` lists it with real addresses.

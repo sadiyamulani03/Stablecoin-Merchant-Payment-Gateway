@@ -1,25 +1,78 @@
-# Test and acceptance checklist
+# Testing
 
-## Automated checks
-- `cd contracts && forge build && forge test -vvv`
-- `npm run typecheck`
-- `npm test`
-- `npm run build`
+## Contracts
 
-## Manual acceptance
-1. Deploy TradeEscrow to Polygon Amoy.
-2. Confirm the deploy script reports chain ID 80002 and save the escrow address.
-3. Configure backend and frontend address variables for Polygon Amoy.
-4. Start MySQL, backend, and frontend.
-5. Register a merchant with a test wallet address.
-6. Open an escrow deal from the frontend.
-7. Fund the deal from the customer wallet, switch to Polygon Amoy, approve mDDSC, and confirm.
-8. Verify TradeEscrow state and token balances on the explorer.
-9. Confirm the API returns the deal status after independent RPC verification.
-10. Test deal lifecycle: open, fund, mark shipped, approve, claim, reclaim, cancel, dispute, and resolution through Foundry tests.
+```bash
+cd contracts
+forge test
+forge test --gas-report
+forge coverage --report summary --no-match-coverage "test/|script/"
+```
 
-## Expected constraints
-- An escrow deal requires a configured backend testnet signer and deployed TradeEscrow.
-- A customer needs test gas (POL) and mDDSC on Polygon Amoy.
-- Dispute and resolution are contract actions; the arbiter may sign a resolution when a deal is disputed.
-- The gateway verifies deal status independently via RPC; frontend-provided status is never trusted.
+Current state (2026-11-30):
+
+- **69 tests pass**, including fuzz tests on amount/bps/fee, two stateful invariants
+  (solvency, no double settlement) and a reentrancy attack test.
+- `TradeEscrow.sol`: **100% lines, 96.5% statements, 86.3% branches, 100% functions**.
+  Uncovered statements are unreachable guards (e.g. a zero treasury, which the constructor forbids).
+- `MockDDSC.sol` is test scaffolding, not product code.
+
+What is covered explicitly:
+
+| Area | Tests |
+|---|---|
+| openDeal | parties distinct, non-zero, amount, deadline bounds, window bound, duplicate salt, reuse after cancel |
+| fund | balance delta, wrong role, wrong status, expired, fee-on-transfer rejection |
+| ship | evidence stored, role, status, deadline |
+| approve | immediate payout, fee, arbiter path, window close, stranger, double call |
+| claim / reclaim / cancel | timing, roles, full refund without fee |
+| dispute / resolve | bps bounds, pro-rata split, full refund and full payout edges, double resolve |
+| timeout | shipped, unresolved dispute, too early, terminal states |
+| admin | fee cap, snapshot per deal, treasury redirect, pause blocks only new deals |
+| security | reentrancy through a malicious token |
+
+## Backend
+
+```bash
+npm test --workspace backend
+```
+
+- SIWE: valid signature, replayed nonce, wrong domain, unknown nonce, stale issue time, wrong signer,
+  unsupported chain, malformed message.
+- Indexer: confirmation lag, cursor resume, reorg rewind, foreign logs ignored.
+- Routes: role filtering, chain truth vs indexed fallback, 404/502/400 cases, stats, webhook HMAC
+  accept/reject/duplicate/unknown chain, auth gates.
+- MySQL integration tests are skipped unless `DATABASE_URL` is set.
+
+## Frontend
+
+```bash
+npm test --workspace frontend     # vitest: config, formatting, validation, escrow helpers
+npm run typecheck --workspace frontend
+npm run lint --workspace frontend
+```
+
+## E2E
+
+```bash
+cd frontend
+npx playwright install chromium
+npx playwright test
+```
+
+Five Chromium tests: home page, signed-out gate, role dashboard, deal timeline/explorer link, and
+create-deal validation. The API is mocked and `window.ethereum` is a stub; signing is not exercised in
+the browser (the contract tests and the on-chain demo cover it).
+
+## Live verification
+
+```bash
+node scripts/smoke-test.mjs https://api.example.com https://app.example.com
+bash scripts/demo-flow.sh 80002
+```
+
+## CI
+
+`.github/workflows/ci.yml` runs: `forge build --sizes`, `forge test`, `forge coverage`, `forge fmt
+--check`, Slither (fail on high), typecheck, lint, vitest, `npm audit --audit-level=high`, Next build
+and the Playwright suite.

@@ -1,94 +1,80 @@
 # Security
 
-## Authentication
+## Trust model
 
-### JWT Authentication
-- All merchant mutation endpoints require a valid JWT
-- JWT issued on merchant registration (`/api/merchants/onboard`) and login (`/api/auth/login`)
-- JWT expires after 12 hours
-- JWT secret must be at least 32 characters in production
-- JWT secret is server-only; never exposed to frontend
+| Actor | Can do | Cannot do |
+|---|---|---|
+| Exporter | Open deals, ship, claim after the window, dispute | Move the importer's funds before approval/settlement |
+| Importer | Fund, approve, reclaim after a missed deadline, dispute | Take the money back after shipping without the arbiter |
+| Arbiter | Approve, dispute, resolve with a 0–10000 bps split | Move funds outside `resolve`'s split |
+| Contract owner | Pause **new** deals, set the fee up to 5%, set the treasury | Touch, freeze or re-settle an existing deal; withdraw user funds |
+| Backend | Read chain state, index events, issue sessions | Sign transactions, hold a key, move funds |
 
-### Merchant Isolation
-- Every merchant-scoped endpoint verifies `merchantId` ownership
-- Merchants can only access their own profile
-- Cross-merchant access returns 403 Forbidden
+There is **no owner function that moves user money**. The owner can only affect future deals
+(fee/treasury are snapshotted per deal) and stop new deal creation while paused.
 
-## Smart Contract Security
+## Invariants
 
-### Access Control
-- `Ownable` pattern on TradeEscrow
-- Only owner can: administrative actions as defined by the contract
-- Parties can only perform their own actions: fund, approve, mark shipped, claim, reclaim, cancel, dispute, sign resolution
-- Arbiter can: stake, unstake, sign resolution, resolve timeout
+Proven by `contracts/test/TradeEscrow.t.sol`:
 
-### Reentrancy Protection
-- `ReentrancyGuard` on all state-changing functions
-- `nonReentrant` modifier is the first modifier on functions where applicable
+1. **Solvency** — the escrow's token balance always equals the sum of the `amount` of every
+   Funded/Shipped/Disputed deal (stateful invariant, 64 runs × 32 depth by default).
+2. **No double settlement** — a settled deal has `amount == 0`; `_settle` reverts on terminal
+   states; `nonReentrant` covers token callbacks.
+3. **No dust** — `exporterAmount + importerAmount + feeAmount == amount` for all fuzzed amounts,
+   bps and fees (512 fuzz runs).
+4. **Fee cap** — `fee × 10000 ≤ amount × 500` for every amount.
+5. **Refunds are fee-free** — `reclaimIfNotShipped` returns the full amount.
+6. **Fee-on-transfer rejected** — `fund` compares the balance delta with the deal amount.
+7. **Reentrancy** — a token that calls `approve` during the payout causes the whole settlement to
+   revert (test with `ReenteringToken`).
 
-### Checks-Effects-Interactions
-- State updated before external token transfers
-- Deal state changes applied before token movements
+## Threat model
 
-### Replay and Double-Spend Protection
-- Deal ID is a unique bytes32 identifier
-- Deal state checked before each action (must be in the correct status)
-- State updated immediately after check, before transfer
-- Prevents double funding, double approval, and replayed actions
+| Threat | Mitigation | Residual risk |
+|---|---|---|
+| Impersonation of a merchant | SIWE signature, domain binding, chain allowlist, single-use nonce, ±10 min issue window | A phished signature can still authenticate; the message is gas-free and cannot move funds |
+| Session theft via XSS | JWT only in httpOnly cookie; no localStorage; helmet; React escaping | A compromised dependency in the browser could still act as the user |
+| CSRF | SameSite=Lax cookie; mutations are JSON POSTs; CORS allowlist | Same-site subdomain attacks remain possible; deploy the API and app on controlled domains |
+| Replay of a signed login | Nonce consumed with a conditional `updateMany` (single use) | — |
+| Replay of webhooks | HMAC-SHA256 timing-safe compare + unique `eventId` | Secret rotation requires a redeploy |
+| Forged deal state from the client | The UI never asserts state; `GET /api/deals/:id` reads `getDeal` | — |
+| RPC outage or lying RPC | Confirmation lag, reorg hash check, on-chain reads for status | A malicious RPC could withhold data; use a provider you trust |
+| Reorg double-count | Block-hash rewind deletes orphaned events and rescans | Reorgs deeper than the confirmation window are not handled specially |
+| Griefing by never shipping | Importer refunds after the deadline | Exporter loses time, not money |
+| Griefing by never approving | Exporter claims after deadline + window | Delay only |
+| Fee-on-transfer / rebasing token | Balance-delta check on funding | Outbound transfers of such a token would also be short; not supported |
+| Owner key compromise | Fee capped, treasury change affects only new deals, pause only blocks new deals | Owner can still grief new business and redirect future fees |
+| Backend key compromise | There is no key | — |
+| Malicious arbiter | Arbitration is explicit in the terms and visible before funding | A single arbiter can favour one side; see limitations |
+| Address poisoning / wrong recipient | Roles are fixed at `openDeal` and hashed into `dealId`; the UI shows full addresses and explorer links | Users can still copy the wrong address |
 
-### Token Security
-- MockDDSC uses OpenZeppelin ERC20 with SafeERC20
-- `safeTransferFrom` and `safeTransfer` used for all token movements
-- Zero address checks on all address parameters
+## Static analysis
 
-## Webhook Security
+- **Slither**: configured in CI (`.github/workflows/ci.yml`, `fail-on: high`). It could not be run in
+  this build environment because no Python/Slither toolchain was installed; this is reported as an
+  unverified check, not as a clean result.
+- **Manual review** focused on: state transitions (every branch tested), arithmetic (uint256
+  intermediates, explicit uint96 casts bounded by the input type), external calls (SafeERC20,
+  checks-effects-interactions, `nonReentrant`), access control (role checks per function, owner
+  surface limited to pause/fee/treasury), and signature handling.
+- **No unexplained findings** are recorded in this repository. Any future Slither finding must be
+  fixed or justified in this file before merging.
 
-### HMAC Authentication
-- All webhook requests require `x-webhook-signature` header
-- Signature is HMAC-SHA256 of request body using `WEBHOOK_SECRET`
-- Comparison uses `crypto.timingSafeEqual()` to prevent timing attacks
+## Contract addresses are public data
 
-### Replay Protection
-- Each webhook event has a unique `eventId`
-- Event IDs are persisted in MySQL with a unique constraint
-- Duplicate event IDs return idempotent response (no state change)
-- Webhook does NOT update deal state; deal state is verified independently via RPC
+Addresses, transaction hashes and deployment blocks live in `deployments/<chainId>.json` and are
+committed deliberately. No private key, seed phrase, RPC URL with an embedded API key, database URL
+or JWT secret is stored in the repository. `.env*` files are git-ignored except the `*.example`
+templates, which contain placeholders only.
 
-## Transaction Verification
+## Demo keys
 
-### Never Trust Frontend
-- Deal status is NEVER accepted from frontend-provided data
-- Backend independently queries the TradeEscrow contract via RPC
-- Verifies: deal ID, amount, parties, status
-- Only on-chain confirmed states are returned to the frontend
+`contracts/script/DemoFlow.s.sol` derives two deterministic testnet keys from public strings. Anyone
+can derive them; they hold only testnet gas and mock tokens and must never be funded with anything of
+value.
 
-### RPC Verification
-- `getOnchainDeal()` calls `TradeEscrow.getDeal()` directly
-- Compares deal ID, amount, parties, and status
-- Failed, reverted, or missing deals are never reported as funded
+## Reporting
 
-## Environment Security
-
-### Secrets Management
-- `JWT_SECRET`: Server-only, minimum 32 characters
-- `WEBHOOK_SECRET`: Server-only, long random value
-- `POLYGON_AMOY_PRIVATE_KEY`: Server-only, deployer key for Polygon Amoy
-- `DATABASE_URL`: Server-only database connection string
-- None of these are exposed in frontend bundle or API responses
-
-### .env Handling
-- `.env.example` committed with placeholders only
-- `.env` is gitignored and never committed
-- Frontend uses `NEXT_PUBLIC_*` prefixed variables (public contract addresses only)
-- No private keys or server secrets in frontend environment variables
-
-## Known Limitations
-
-- MockDDSC has unrestricted mint (testnet only)
-- No KYC/AML integration
-- No ERC-4337 account abstraction
-- No rate limiting on public endpoints (health, webhook)
-
-## Security Contact
-
-Report security issues through the project's issue process. Do not disclose publicly until reviewed.
+This is a testnet prototype without a bug bounty. Open an issue with reproduction steps; do not test
+against a deployment holding other people's funds.

@@ -38,11 +38,11 @@
 
 ---
 
-## 4. Escrow Deploy Preserved
+## 4. Escrow Deploy
 
-- Contract address: `0x1774e09397f5f5c258E695c691A309bFf42c906d`
-- Transaction: `0xc540586ddf325ad34e3a67f61855974332e2d9f93d5a8f3536de81fc692af006`
-- Deployer: `0x03cc69063fc9739d172182c4c7a808eef2531a738e8b8d244c0440d4392ecc25`
+- Contract address: `0x61118F2117D09c48cfeA4229972D6fFc21e5fD63`
+- Transaction: `0x7a102f2f9a670e359bd40cb38874f91a3f1233e30e39a6276c3a1c951dffb9f4`
+- Deployer: `0x81A4d25Ae3f981A67ab6098AA8Ea2b7B821d734E`
 
 ---
 
@@ -63,6 +63,7 @@
 ## 6. Frontend Changes
 
 - `frontend/lib/config.ts` — single `polygon-amoy` network; exports `ESCROW_ADDRESS`, `ESCROW_DEPLOYED`, `ESCROW_ABI`, `DEPLOYMENTS["polygon-amoy"].escrow`; removed `ROUTER_ABI`, `SUBSCRIPTION_ABI`
+- `frontend/lib/escrow.ts` — simplified `dealIdFromLogs` (removed `LogParser` type indirection); unrelated formatting cleanup
 - `frontend/lib/types.ts` — `ChainKey = "polygon-amoy"`; removed payment/subscription types
 - `frontend/lib/escrow.ts` — escrow TS helpers using `polygon-amoy` only
 - `frontend/lib/wallet.ts` — removed `approveUnlimited`, `payPayment`, `readContractPayment`, `readContractSubscription`
@@ -92,7 +93,7 @@
 
 ## 8. Safety / Compliance
 
-- The existing escrow deploy is preserved: `TradeEscrow` at `0x1774e09397f5f5c258E695c691A309bFf42c906d`, tx `0xc540586ddf325ad34e3a67f61855974332e2d9f93d5a8f3536de81fc692af006`, deployer `0x03cc69063fc9739d172182c4c7a808eef2531a738e8b8d244c0440d4392ecc25`.
-- No new contract deployments, no private keys, no RPC URLs were added or modified by this migration.
+- Redeployed `TradeEscrow` from the current source at `0x61118F2117D09c48cfeA4229972D6fFc21e5fD63`, tx `0x7a102f2f9a670e359bd40cb38874f91a3f1233e30e39a6276c3a1c951dffb9f4`, deployer `0x81A4d25Ae3f981A67ab6098AA8Ea2b7B821d734E`. The previous deployment at `0x1774e09397f5f5c258E695c691A309bFf42c906d` was a different (older) contract version whose `openDeal` reverted; the current source compiles a working `openDeal`.
+- No new contract deployments beyond the redeployment, no private keys, no RPC URLs were added or modified by this migration.
 - No production database was touched.
 - No secrets printed in this report or in source.

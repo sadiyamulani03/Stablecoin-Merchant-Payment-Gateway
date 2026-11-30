@@ -39,3 +39,7 @@ frontend/verify_frontend.mjs
 # Local tool binaries and logs
 contracts/*.exe
 *.log
+
+# E2E output
+frontend/test-results/
+frontend/playwright-report/

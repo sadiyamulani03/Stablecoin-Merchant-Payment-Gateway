@@ -1,198 +1,86 @@
-# API Reference
+# API
 
-Base URL: `http://localhost:4000` (development)
+Base URL: `NEXT_PUBLIC_API_URL`. All responses are JSON. Auth is a `gateway_session` httpOnly cookie;
+there is no bearer token.
 
-All request/response bodies are JSON unless otherwise noted.
+## Public
 
-## Authentication
-
-Endpoints marked `(auth)` require a valid JWT in the `Authorization: Bearer <token>` header.
-
-Tokens are obtained via `/api/auth/login` or `/api/merchants/onboard` and expire after 12 hours.
-
----
-
-## Merchant Management
-
-### POST /api/merchants/onboard
-
-Register a new merchant account and receive a JWT.
-
-**Body:**
+### `GET /health`
+Liveness. Always 200 while the process is up.
 ```json
-{
-  "name": "string (min 2)",
-  "tradeLicense": "string (min 2)",
-  "emirate": "string (min 2)",
-  "category": "string (min 2)",
-  "settlementPreference": "stablecoin | partner-fiat",
-  "walletAddress": "string (valid Ethereum address)",
-  "email": "string (valid email)",
-  "password": "string (min 10)"
-}
+{"status":"ok","service":"stablecoin-gateway-api","database":"connected",
+ "chains":[{"key":"polygon-amoy","chainId":80002,"configured":true}]}
 ```
 
-**Response (201):**
+### `GET /ready`
+Readiness. 200 only when the database is connected and the default chain has a deployment.
+
+### `GET /api/chains`
+Allowlist with addresses read from `deployments/*.json`.
 ```json
-{
-  "merchantId": "string",
-  "walletAddress": "string",
-  "status": "testnet_active",
-  "token": "JWT string"
-}
+{"default":"polygon-amoy","chains":[{"key":"polygon-amoy","chainId":80002,
+  "explorer":"https://amoy.polygonscan.com","tokenAddress":"0x…","escrowAddress":"0x…","configured":true}]}
 ```
 
-**Errors:** 400 (invalid input), 409 (email already registered)
-
----
-
-### POST /api/auth/login
-
-Authenticate a merchant and receive a JWT.
-
-**Body:**
+### `GET /api/deals?wallet=0x…&role=exporter|importer|arbiter|all&chainId=80002&status=1&limit=50`
+Wallet and role are required (role defaults to `all`). Addresses are matched case-insensitively.
 ```json
-{
-  "email": "string",
-  "password": "string"
-}
+{"chainId":80002,"decimals":2,"deals":[{"dealId":"0x…","amount":"1000.0","amountRaw":"100000",
+  "status":1,"statusName":"Funded","exporter":"0x…","importer":"0x…","arbiter":"0x…",
+  "exportDeadline":1802592000,"disputeWindow":604800,"feeBps":100,"evidenceHash":"0x…"}]}
 ```
 
-**Response (200):**
+### `GET /api/deals/:dealId`
+On-chain truth plus the indexed timeline.
 ```json
-{
-  "token": "JWT string",
-  "merchantId": "string",
-  "name": "string"
-}
+{"source":"chain","chainId":80002,"explorer":"https://amoy.polygonscan.com",
+ "token":{"address":"0x…","symbol":"mDDSC","decimals":2},
+ "deal":{"status":2,"statusName":"Shipped","amount":"1000.0","evidenceHash":"0x…"},
+ "timeline":[{"name":"DealShipped","blockNumber":54206600,"txHash":"0x…","args":{}}]}
+```
+- `404 DEAL_NOT_FOUND` — the contract returns a zeroed struct.
+- `502 CHAIN_UNAVAILABLE` — RPC failed and no indexed copy exists.
+- If the RPC fails but an indexed copy exists: 200 with `"source":"index","stale":true`.
+
+### `GET /api/stats?chainId=80002`
+```json
+{"totalDeals":5,"byStatus":{"Funded":1,"Shipped":1,"Settled":2,"Unfunded":1},
+ "settledVolume":"2000.0","lockedVolume":"3000.0","decimals":2}
 ```
 
-**Errors:** 400 (invalid input), 401 (invalid credentials)
+### `POST /api/webhooks/chain`
+HMAC-SHA256 over the raw JSON body in `x-webhook-signature`. Duplicate `eventId` returns
+`{"accepted":true,"duplicate":true}`. 401 for a bad signature, 400 for an unknown chain/event.
 
----
+## Auth
 
-### GET /api/merchants/:id (auth)
+### `POST /api/auth/nonce`
+`{"address":"0x…"}` → `{"nonce","expiresAt","domain","chainId"}`. Nonces are single use, expire in
+5 minutes, and are bound to the address.
 
-Get merchant profile and payment statistics.
+### `POST /api/auth/verify`
+`{"message":"<EIP-4361 message>","signature":"0x…"}`. Validates domain, chain allowlist, ±10 minute
+issue window, nonce ownership/expiry/single use and the signature. Sets the session cookie.
 
-**Auth:** JWT required. Merchant can only access their own profile.
+### `POST /api/auth/logout`
+Clears the cookie.
 
-**Response (200):**
-```json
-{
-  "merchant": {
-    "_id": "string",
-    "name": "string",
-    "email": "string",
-    "walletAddress": "string",
-    "status": "testnet_active",
-    ...
-  },
-  "stats": {
-    "paymentCount": number,
-    "paidCount": number
-  }
-}
-```
+### `GET /api/auth/me`
+Requires the cookie. `{"walletAddress":"0x…","merchant":{…}|null}`.
 
-**Errors:** 401 (unauthenticated), 403 (forbidden - wrong merchant), 404 (not found)
+## Merchant
 
----
+### `POST /api/merchants/onboard`
+Requires the cookie. Optional profile fields (`name`, `tradeLicense`, `emirate`, `category`,
+`settlementPreference`). Upserts the profile for the session wallet. Creates no funds movement.
 
-## Escrow
+## Errors
 
-### GET /api/escrow/:dealId (auth)
-
-Get an on-chain escrow deal with independent RPC verification.
-
-**Auth:** JWT required. The authenticated merchant must own the deal.
-
-**Path:** `dealId` — the bytes32 deal identifier returned when the deal was opened.
-
-**Response (200):**
-```json
-{
-  "dealId": "string",
-  "exporter": "string",
-  "importer": "string",
-  "arbiter": "string",
-  "amount": "string",
-  "exportDeadline": number,
-  "disputeWindow": number,
-  "shippedAt": number,
-  "disputedAt": number,
-  "resolutionBps": number,
-  "votes": number,
-  "importerSigned": boolean,
-  "exporterSigned": boolean,
-  "status": number
-}
-```
-
-**Errors:** 400 (malformed `dealId`), 401 (unauthenticated), 404 (deal not found on chain), 502 (RPC read failed - deal status unknown), 503 (escrow contract not configured). A failure is never answered with a zeroed deal.
-
-**Security:** Deal status is always verified against the TradeEscrow contract via RPC. Frontend-provided status is never trusted.
-
----
-
-## Webhooks
-
-### POST /api/webhooks/chain
-
-Receive escrow chain event notifications with HMAC authentication.
-
-**Headers:**
-- `x-webhook-signature`: HMAC-SHA256 hex digest of request body using `WEBHOOK_SECRET`
-
-**Body:**
-```json
-{
-  "eventId": "string (min 8 chars)",
-  "event": "DealOpened | DealFunded | DealShipped | DealApproved | DealClaimed | DealReclaimed | DealDisputed | DealResolved | DealCancelled",
-  "dealId": "string",
-  "chain": "polygon-amoy"
-}
-```
-
-**Response (200):**
-```json
-{
-  "accepted": true,
-  "eventId": "string",
-  "duplicate": true | false (optional, only on replay)
-}
-```
-
-**Errors:** 401 (invalid signature), 400 (invalid payload), 503 (secret not configured)
-
-**Security:** 
-- HMAC compared using `crypto.timingSafeEqual` (timing-safe)
-- Duplicate event IDs rejected (idempotent)
-- Deal state is NOT updated by webhook; verified independently via RPC
-
----
-
-## Health
-
-### GET /health
-
-**Response (200):**
-```json
-{
-  "status": "ok",
-  "service": "stablecoin-gateway-api",
-  "networks": [
-    {"key": "polygon-amoy", "chainId": 80002}
-  ]
-}
-```
-
----
-
-## Security Notes
-
-- No payment success is ever accepted from frontend claims
-- All payment status is verified against on-chain contract state
-- Webhook notifications are informational only; they do not change payment state
-- Private keys are never transmitted in API requests or responses
-- JWT secrets and webhook secrets are server-only environment variables
+| Status | Code | Meaning |
+|---|---|---|
+| 400 | `INVALID_DEAL_ID` | deal id is not 32-byte hex |
+| 401 | `UNAUTHORIZED` / `SIWE_INVALID` | missing session / signature rejected |
+| 404 | `DEAL_NOT_FOUND` | contract has no such deal |
+| 429 | — | rate limit (120/min global, 20/min nonce, 10/min verify) |
+| 502 | `CHAIN_UNAVAILABLE` | RPC failed and nothing was indexed |
+| 503 | `DB_UNAVAILABLE` | MySQL not connected |
