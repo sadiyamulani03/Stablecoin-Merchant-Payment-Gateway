@@ -224,6 +224,13 @@ export default function DealDetailPage() {
         </button>
       </div>
 
+      {loadError ? (
+        <div style={{ marginBottom: 14 }}>
+          <Alert tone="danger" title="Could not refresh this deal">
+            {loadError} The details below are the last state that loaded.
+          </Alert>
+        </div>
+      ) : null}
       {detail.warning ? (
         <div style={{ marginBottom: 14 }}>
           <Alert tone="warning">{detail.warning}</Alert>

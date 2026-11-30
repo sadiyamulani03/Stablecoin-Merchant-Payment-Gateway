@@ -37,8 +37,11 @@ type ErrorBody = {
   details?: { formErrors?: string[]; fieldErrors?: OnboardingFieldErrors };
 };
 
-function staleBackendMessage(status: number): string {
-  return `The gateway API is unreachable or running an older build (HTTP ${status}). Deploy the current backend, then try again.`;
+/// Shown wherever the API answered with something a current backend never would (or did not answer
+/// at all). Exported so callers that fail before getting a response can use the same wording.
+export function staleBackendMessage(status?: number): string {
+  const http = status === undefined ? "" : ` (HTTP ${status})`;
+  return `The gateway API is unreachable or running an older build${http}. Deploy the current backend, then try again.`;
 }
 
 /// Fastify answers an unknown route with `{"message":"Route POST:/api/auth/nonce not found","error":"Not Found"}`.

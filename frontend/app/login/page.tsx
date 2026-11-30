@@ -5,13 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Shell from "../../components/Shell";
 import WalletSignIn from "../../components/WalletSignIn";
-import { Card, SkeletonLines } from "../../components/ui";
+import { Alert, Card, SkeletonLines } from "../../components/ui";
 import { useSession } from "../../components/SessionProvider";
 import { DEFAULT_CHAIN, NETWORKS, TOKEN_SYMBOL } from "../../lib/config";
 
 export default function Login() {
   const router = useRouter();
-  const { isAuthenticated, isResolved } = useSession();
+  const { isAuthenticated, isResolved, sessionError } = useSession();
 
   useEffect(() => {
     if (isResolved && isAuthenticated) router.replace("/escrow");
@@ -26,6 +26,13 @@ export default function Login() {
           <p className="muted" style={{ marginBottom: 22 }}>
             Your wallet is your account. There is no password to leak and no email to verify.
           </p>
+          {sessionError ? (
+            <div style={{ marginBottom: 16 }}>
+              <Alert tone="danger" title="Cannot check your session">
+                {sessionError}
+              </Alert>
+            </div>
+          ) : null}
           {!isResolved ? <SkeletonLines count={4} /> : <WalletSignIn />}
           <p className="small muted" style={{ marginTop: 18 }}>
             New here? Signing in creates your merchant record automatically. You can add business
