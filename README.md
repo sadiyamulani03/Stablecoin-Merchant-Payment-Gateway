@@ -103,7 +103,8 @@ Run the tests:
 
 ```bash
 cd contracts
-forge test                                   # 69 tests incl. fuzz, invariants, reentrancy
+forge fmt --check                            # CI gate: run `forge fmt` if it prints a diff
+forge test                                  # 69 tests incl. fuzz, invariants, reentrancy
 forge coverage --report summary              # 100% lines / 96.5% statements / 100% funcs on TradeEscrow
 forge test --gas-report
 ```

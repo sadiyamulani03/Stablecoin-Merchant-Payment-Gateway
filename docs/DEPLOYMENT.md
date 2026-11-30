@@ -77,6 +77,46 @@ Start: `node backend/dist/src/index.js` · Health: `/health`, readiness: `/ready
 
 Run `npx prisma migrate deploy` once against the managed database (Render shell or a release step).
 
+### Where the database is configured
+
+There is exactly one place the app reads it: the `DATABASE_URL` environment variable.
+
+| Layer | File | What it does |
+|---|---|---|
+| Prisma datasource | `backend/prisma/schema.prisma` | `url = env("DATABASE_URL")` — no host is baked in |
+| Boot validation | `backend/src/config/env.ts` | Production refuses to start without `DATABASE_URL` |
+| Deployed value | Render dashboard → service → Environment | `render.yaml` sets `sync: false`, so the value is typed in the dashboard and is **not** in the repo |
+| Local value | `.env` (or `backend/.env`) | Same variable, pointing at `infra/docker-compose.yml` locally |
+
+`render.yaml` declares **no** `databases:` block, so this repo does not provision or own a database.
+Whatever `DATABASE_URL` is currently pasted into the Render service is the live database — if that
+service or that MySQL instance belongs to someone else, ownership lives there, not in this repo.
+Vercel holds no database credentials at all; the frontend only knows `NEXT_PUBLIC_API_URL`.
+
+### Moving the database to your own account
+
+1. **Own the compute.** Make sure the Render service itself is in your workspace. If it belongs to
+   another account, ask them to transfer the service (Render → Settings → Transfer) or create a new
+   Blueprint from this repo in your workspace.
+2. **Create a MySQL 8 instance under your account.** Render does not offer managed MySQL; use Aiven,
+   PlanetScale, Railway, or a MySQL you run yourself. Require TLS and note the host, port, database
+   name, user and password.
+3. **Set the URI on your service.** In Render → your service → Environment, replace `DATABASE_URL`
+   with `mysql://USER:PASSWORD@HOST:PORT/DATABASE?ssl-mode=required` (the exact TLS parameter depends
+   on the provider). Keep it out of the repo, `.env.example` and any client bundle.
+4. **Apply the schema once**, from a machine that can reach the new database:
+
+   ```bash
+   cd backend
+   DATABASE_URL="mysql://…" npx prisma migrate deploy
+   ```
+
+5. **Redeploy and verify.** `GET /ready` must return `{"ready":true,"checks":{"database":true,…}}`.
+   A `503` or a boot error naming `DATABASE_URL` means the variable is missing or unreachable.
+6. **Move the data only if it matters.** This demo's tables (deals, nonces, webhooks) are rebuilt by
+   the indexer from chain events, so a fresh database is usually preferable to a dump. If you do
+   migrate rows, export from the old instance and import before step 4.
+
 ## 4. Vercel (web)
 
 - Root directory: `frontend`

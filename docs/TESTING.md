@@ -4,14 +4,16 @@
 
 ```bash
 cd contracts
+forge fmt --check                             # CI runs this; run it before every push
+forge build --sizes
 forge test
 forge test --gas-report
 forge coverage --report summary --no-match-coverage "test/|script/"
 ```
 
-Current state (2026-11-30):
+`forge fmt --check` is a hard CI gate: if it prints a diff, run `forge fmt` and commit the result.
 
-- Backend: **38 tests pass with MySQL running** (34 unit/route + 4 integration).
+Current state (2026-11-30):
 
 - **69 tests pass**, including fuzz tests on amount/bps/fee, two stateful invariants
   (solvency, no double settlement) and a reentrancy attack test.
@@ -38,6 +40,9 @@ What is covered explicitly:
 ```bash
 npm test --workspace backend
 ```
+
+- **38 tests pass with MySQL running** (34 unit/route + 4 integration); the four integration tests
+  need `DATABASE_URL` and are skipped without it.
 
 - SIWE: valid signature, replayed nonce, wrong domain, unknown nonce, stale issue time, wrong signer,
   unsupported chain, malformed message.
@@ -80,6 +85,16 @@ the browser (the contract tests and the on-chain demo cover it).
 ```bash
 node scripts/smoke-test.mjs https://api.example.com https://app.example.com
 bash scripts/demo-flow.sh 80002
+```
+
+## Pre-push checklist
+
+Run what CI runs, in this order, before pushing:
+
+```bash
+cd contracts && forge fmt --check && forge build --sizes && forge test && cd ..
+npm run typecheck && npm run lint && npm test && npm run build
+cd frontend && npx playwright test
 ```
 
 ## CI
