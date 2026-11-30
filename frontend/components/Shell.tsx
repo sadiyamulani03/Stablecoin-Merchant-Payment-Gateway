@@ -1,25 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import { API_URL_CONFIGURED, DEPLOYMENT_ADDRESSES_MISSING } from "../lib/config";
+import { API_URL_CONFIGURED, DEPLOYMENT_ADDRESSES_MISSING, NETWORKS, DEFAULT_CHAIN } from "../lib/config";
 import { useSession } from "./SessionProvider";
+import { shortenAddress } from "../lib/format";
 
 const NAV_LINKS = [
-  { href: "/escrow", label: "Escrow" },
-  { href: "/settings", label: "Settings" },
-  { href: "/api-docs", label: "API docs" }
+  { href: "/escrow", label: "Deals" },
+  { href: "/escrow/new", label: "New deal" },
+  { href: "/settings", label: "Settings" }
 ];
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { session, isAuthenticated, signOut } = useSession();
   const [menuOpen, setMenuOpen] = useState(false);
 
   const misconfigured = !API_URL_CONFIGURED || DEPLOYMENT_ADDRESSES_MISSING;
-
-  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const isActive = (href: string) =>
+    href === "/escrow" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 
   return (
     <div className="shell">
@@ -60,24 +62,25 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </nav>
 
           <div className="cluster" style={{ justifyContent: "flex-end" }}>
-            {isAuthenticated ? (
+            {isAuthenticated && session ? (
               <>
-                <span className="wallet-chip" title={session?.email || undefined}>
-                  {session?.name || "Merchant"}
+                <span className="wallet-chip mono" title={session.walletAddress}>
+                  {shortenAddress(session.walletAddress)}
                 </span>
-                <button type="button" className="btn ghost sm" onClick={signOut}>
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  onClick={() => {
+                    void signOut().then(() => router.push("/login"));
+                  }}
+                >
                   Sign out
                 </button>
               </>
             ) : (
-              <>
-                <Link className="btn secondary sm" href="/login">
-                  Sign in
-                </Link>
-                <Link className="btn sm" href="/register">
-                  Get started
-                </Link>
-              </>
+              <Link className="btn sm" href="/login">
+                Sign in
+              </Link>
             )}
           </div>
         </div>
@@ -86,8 +89,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       {misconfigured ? (
         <div className="notice" style={{ margin: "16px 0 0" }}>
           {!API_URL_CONFIGURED
-            ? "Backend API URL is not configured. Set NEXT_PUBLIC_API_URL in the Vercel project environment variables."
-            : "Some contract addresses are not configured. Set the NEXT_PUBLIC_* address variables in the Vercel project environment variables."}
+            ? "Backend API URL is not configured. Set NEXT_PUBLIC_API_URL."
+            : "Contract addresses are missing from deployments/<chainId>.json. Run the deploy script and sync."}
         </div>
       ) : null}
 
@@ -97,8 +100,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
       <footer className="footer">
         <div className="cluster" style={{ justifyContent: "space-between" }}>
-          <span>MizanPay · Testnet environment only · USDC is a mock token and has no real AED value.</span>
-          <span className="muted-soft">Polygon Amoy 80002</span>
+          <span>MizanPay · Testnet only · mDDSC is a mock token with no real value.</span>
+          <span className="muted-soft">{NETWORKS[DEFAULT_CHAIN].name}</span>
         </div>
       </footer>
     </div>

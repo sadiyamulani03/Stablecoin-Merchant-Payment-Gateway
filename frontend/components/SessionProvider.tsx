@@ -1,104 +1,49 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from "react";
-import { clearSession, clearWalletSession, getSession, saveSession, type Session } from "../lib/auth";
-
-type Listener = () => void;
-
-const listeners = new Set<Listener>();
-let current: Session | null = null;
-let initialized = false;
-
-function emit(): void {
-  for (const listener of listeners) listener();
-}
-
-function readSession(): Session | null {
-  const session = getSession();
-  if (session && session.expiresAt && session.expiresAt <= Date.now()) {
-    clearSession();
-    return null;
-  }
-  return session;
-}
-
-function subscribe(listener: Listener): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-function getSnapshot(): Session | null {
-  if (!initialized) {
-    initialized = true;
-    current = readSession();
-  }
-  return current;
-}
-
-function getServerSnapshot(): Session | null {
-  return null;
-}
-
-/// After hydration React keeps the server snapshot when both sides are null, so a signed-out
-/// browser would never re-render and could never learn that its session had been resolved.
-const getIsClient = () => true;
-const getIsServer = () => false;
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import type { BrowserProvider } from "ethers";
+import { fetchSession, signInWithWallet, signOutRequest, type Session } from "../lib/auth";
 
 type SessionContextValue = {
   session: Session | null;
   isAuthenticated: boolean;
   isResolved: boolean;
-  signIn: (input: { token: string; merchantId: string; name?: string; remember?: boolean }) => Session;
-  signOut: () => void;
+  signIn: (address: string, provider: BrowserProvider) => Promise<Session>;
+  signOut: () => Promise<void>;
+  refresh: () => Promise<void>;
 };
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
-/// Wallet teardown lives with the wallet providers, which are not always mounted, so signing out
-/// publishes an event instead of reaching into them from here.
-const signOutListeners = new Set<Listener>();
-
-export function onSignOut(listener: Listener): () => void {
-  signOutListeners.add(listener);
-  return () => {
-    signOutListeners.delete(listener);
-  };
-}
-
 export function SessionProvider({ children }: { children: React.ReactNode }) {
-  const session = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  const hydrated = useSyncExternalStore(subscribe, getIsClient, getIsServer);
+  const [session, setSession] = useState<Session | null>(null);
+  const [isResolved, setIsResolved] = useState(false);
 
-  const signIn = useCallback<SessionContextValue["signIn"]>((input) => {
-    const saved = saveSession(input);
-    initialized = true;
-    current = saved;
-    emit();
-    return saved;
+  const refresh = useCallback(async () => {
+    const next = await fetchSession();
+    setSession(next);
+    setIsResolved(true);
   }, []);
 
-  const signOut = useCallback(() => {
-    clearSession();
-    // The wallet session from Google/email sign-in is a separate sign-in path; signing out must clear
-    // it too, otherwise a signed-out browser would still look signed in to the gated pages.
-    clearWalletSession();
-    initialized = true;
-    current = null;
-    emit();
-    for (const listener of signOutListeners) listener();
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const signIn = useCallback(async (address: string, provider: BrowserProvider) => {
+    const next = await signInWithWallet(address, provider);
+    setSession(next);
+    setIsResolved(true);
+    return next;
+  }, []);
+
+  const signOut = useCallback(async () => {
+    await signOutRequest();
+    setSession(null);
   }, []);
 
   const value = useMemo<SessionContextValue>(
-    () => ({
-      session,
-      isAuthenticated: Boolean(session?.token),
-      isResolved: hydrated,
-      signIn,
-      signOut
-    }),
-    [hydrated, session, signIn, signOut]
+    () => ({ session, isAuthenticated: Boolean(session), isResolved, signIn, signOut, refresh }),
+    [session, isResolved, signIn, signOut, refresh]
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

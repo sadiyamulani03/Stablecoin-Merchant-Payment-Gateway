@@ -1,61 +1,59 @@
-export type ChainKey = "polygon-amoy";
+export type ChainKey = string;
 
 export type MerchantStatus = "pending_kyc" | "testnet_active" | "suspended";
 
 export type MerchantProfile = {
-  _id: string;
-  name: string;
-  tradeLicense: string;
-  emirate: string;
-  category: string;
+  id: string;
+  name: string | null;
+  tradeLicense: string | null;
+  emirate: string | null;
+  category: string | null;
   settlementPreference: "stablecoin" | "partner-fiat";
   walletAddress: string;
-  email: string;
   status: MerchantStatus;
   createdAt: string;
   updatedAt: string;
-  __v: number;
 };
 
-export type MerchantSummary = {
-  merchant: MerchantProfile;
-};
-
-export type AuthResponse = {
-  token: string;
-  merchantId: string;
-  name?: string;
-  walletAddress?: string;
-  status?: MerchantStatus;
-};
-
-export type OnboardingFieldErrors = Partial<
-  Record<
-    | "name"
-    | "tradeLicense"
-    | "emirate"
-    | "category"
-    | "settlementPreference"
-    | "walletAddress"
-    | "email"
-    | "password",
-    string[]
-  >
->;
-
-export type DealView = {
+export type DealSummary = {
   dealId: string;
   exporter: string;
   importer: string;
   arbiter: string;
+  treasury: string;
+  amountRaw: string;
   amount: string;
+  feeBps: number;
   exportDeadline: number;
   disputeWindow: number;
   shippedAt: number;
   disputedAt: number;
   resolutionBps: number;
-  votes: number;
-  importerSigned: boolean;
-  exporterSigned: boolean;
   status: number;
+  statusName: string;
+  evidenceHash: string;
 };
+
+export type DealEventView = {
+  id: string;
+  name: string;
+  blockNumber: number;
+  txHash: string;
+  logIndex: number;
+  args: Record<string, string | number | boolean>;
+};
+
+export type DealDetail = {
+  source: "chain" | "index";
+  stale?: boolean;
+  warning?: string;
+  chainId: number;
+  explorer: string;
+  token: { address: string; symbol: string; decimals: number };
+  deal: DealSummary;
+  timeline: DealEventView[];
+};
+
+export type OnboardingFieldErrors = Partial<
+  Record<"name" | "tradeLicense" | "emirate" | "category" | "settlementPreference", string[]>
+>;

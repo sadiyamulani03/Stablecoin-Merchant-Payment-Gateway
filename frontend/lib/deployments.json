@@ -1,0 +1,39 @@
+{
+  "chains": [
+    {
+      "key": "polygon-amoy",
+      "chainId": 80002,
+      "name": "Polygon Amoy",
+      "nativeCurrency": "POL",
+      "rpcUrl": "https://polygon-amoy-bor-rpc.publicnode.com",
+      "explorer": "https://amoy.polygonscan.com",
+      "token": {
+        "address": "0x06289D9c452369abcb9bc1b5D6Adf80982C5679C",
+        "symbol": "mDDSC",
+        "decimals": 2
+      },
+      "escrow": {
+        "address": "0x5FCeCa6BF91E6b6db9c5F6602C1019132ac6e0aA",
+        "blockNumber": 54206500
+      }
+    },
+    {
+      "key": "ethereum-sepolia",
+      "chainId": 11155111,
+      "name": "Ethereum Sepolia",
+      "nativeCurrency": "ETH",
+      "rpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
+      "explorer": "https://sepolia.etherscan.io",
+      "token": {
+        "address": "",
+        "symbol": "mDDSC",
+        "decimals": 2
+      },
+      "escrow": {
+        "address": "",
+        "blockNumber": 0
+      }
+    }
+  ],
+  "generatedAt": "2026-11-30T09:22:25.709Z"
+}

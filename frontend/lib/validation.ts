@@ -1,53 +1,34 @@
 import { isAddress } from "ethers";
 import { z } from "zod";
 
-export const AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/;
-
-export const amountSchema = z
-  .string()
-  .trim()
-  .regex(AMOUNT_PATTERN, "Enter an amount with up to two decimals, for example 125.50")
-  .refine((value) => Number(value) > 0, "Amount must be greater than zero");
-
-export const descriptionSchema = z.string().max(200, "Description must be 200 characters or fewer");
-
-export const walletAddressSchema = z
-  .string()
-  .trim()
-  .min(1, "A receiving wallet address is required")
-  .refine((value) => isAddress(value), "Enter a valid EVM address starting with 0x");
-
-export const loginSchema = z.object({
-  email: z.email("Enter a valid email address"),
-  password: z.string().min(1, "Enter your password")
-});
-
-export const registerSchema = z.object({
-  name: z.string().trim().min(2, "Business name must be at least 2 characters"),
-  tradeLicense: z.string().trim().min(2, "Trade licence reference is required"),
-  emirate: z.string().trim().min(2, "Select an emirate"),
-  category: z.string().trim().min(2, "Select a business category"),
-  settlementPreference: z.enum(["stablecoin", "partner-fiat"]),
-  walletAddress: walletAddressSchema,
-  email: z.email("Enter a valid email address"),
-  password: z.string().min(10, "Use a password with at least 10 characters")
-});
-
-export type FieldErrors = Record<string, string>;
+export type FieldErrors = Record<string, string[]>;
 
 export function zodFieldErrors(error: z.ZodError): FieldErrors {
-  const errors: FieldErrors = {};
-  for (const issue of error.issues) {
-    const key = issue.path[0];
-    if (typeof key === "string" && !errors[key]) errors[key] = issue.message;
-  }
-  return errors;
+  const flattened = error.flatten().fieldErrors as Record<string, string[] | undefined>;
+  return Object.fromEntries(
+    Object.entries(flattened).filter((entry): entry is [string, string[]] => Array.isArray(entry[1]))
+  );
 }
 
-export function backendFieldErrors(fieldErrors: Record<string, string[] | undefined> | undefined): FieldErrors {
-  const errors: FieldErrors = {};
-  for (const [key, messages] of Object.entries(fieldErrors ?? {})) {
-    if (Array.isArray(messages) && messages.length > 0) errors[key] = messages[0];
-  }
-  return errors;
-}
+export const newDealSchema = z.object({
+  importer: z.string().refine(isAddress, "Enter a valid importer address."),
+  arbiter: z.string().refine(isAddress, "Enter a valid arbiter address."),
+  amount: z
+    .string()
+    .min(1, "Enter an amount.")
+    .refine((value) => Number(value) > 0 && Number.isFinite(Number(value)), "The amount must be greater than zero."),
+  exportDeadlineDays: z
+    .string()
+    .refine((value) => Number(value) > 0 && Number(value) <= 365, "Choose between 1 and 365 days."),
+  disputeWindowDays: z
+    .string()
+    .refine((value) => Number(value) >= 0 && Number(value) <= 90, "Choose between 0 and 90 days.")
+});
+
+export const profileSchema = z.object({
+  name: z.string().min(2, "Enter your business name."),
+  tradeLicense: z.string().min(2, "Enter the trade licence reference."),
+  emirate: z.string().min(2),
+  category: z.string().min(2),
+  settlementPreference: z.enum(["stablecoin", "partner-fiat"])
+});

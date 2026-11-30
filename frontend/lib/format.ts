@@ -55,6 +55,31 @@ export function explorerTxUrl(chain: ChainKey, txHash: string | null | undefined
   return `${NETWORKS[chain].explorer}/tx/${txHash}`;
 }
 
+export function countdown(targetSeconds: number, nowMs = Date.now()): string {
+  const remaining = targetSeconds - Math.floor(nowMs / 1000);
+  if (!Number.isFinite(remaining)) return "—";
+  if (remaining <= 0) return "passed";
+  const days = Math.floor(remaining / 86400);
+  const hours = Math.floor((remaining % 86400) / 3600);
+  const minutes = Math.floor((remaining % 3600) / 60);
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
+}
+
+export function rolesFor(
+  deal: {exporter: string; importer: string; arbiter: string},
+  wallet: string | null | undefined
+): ("exporter" | "importer" | "arbiter")[] {
+  if (!wallet) return [];
+  const target = wallet.toLowerCase();
+  const roles: ("exporter" | "importer" | "arbiter")[] = [];
+  if (deal.exporter.toLowerCase() === target) roles.push("exporter");
+  if (deal.importer.toLowerCase() === target) roles.push("importer");
+  if (deal.arbiter.toLowerCase() === target) roles.push("arbiter");
+  return roles;
+}
+
 export function explorerAddressUrl(chain: ChainKey, address: string | null | undefined): string | null {
   if (!address) return null;
   return `${NETWORKS[chain].explorer}/address/${address}`;
@@ -77,16 +102,10 @@ export function dealStatusMeta(status: number | string | null | undefined): {
     case 2:
       return { label: "Shipped", tone: "info" };
     case 3:
-      return { label: "Approved", tone: "success" };
-    case 4:
-      return { label: "Claimed", tone: "success" };
-    case 5:
-      return { label: "Reclaimed", tone: "info" };
-    case 6:
       return { label: "Disputed", tone: "danger" };
-    case 7:
-      return { label: "Resolved", tone: "info" };
-    case 8:
+    case 4:
+      return { label: "Settled", tone: "success" };
+    case 5:
       return { label: "Cancelled", tone: "neutral" };
     default:
       return { label: "Unknown", tone: "neutral" };

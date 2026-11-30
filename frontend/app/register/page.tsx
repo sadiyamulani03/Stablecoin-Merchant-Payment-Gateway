@@ -4,27 +4,13 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Shell from "../../components/Shell";
-import { Alert, Field } from "../../components/ui";
+import WalletSignIn from "../../components/WalletSignIn";
+import { Alert, Card, Field, SkeletonLines } from "../../components/ui";
 import { useSession } from "../../components/SessionProvider";
-import { apiFetch, ApiError } from "../../lib/api";
-import type { AuthResponse } from "../../lib/types";
-import {
-  backendFieldErrors,
-  registerSchema,
-  zodFieldErrors,
-  type FieldErrors
-} from "../../lib/validation";
+import { apiFetch, errorMessage } from "../../lib/api";
+import { profileSchema, zodFieldErrors, type FieldErrors } from "../../lib/validation";
 
-const EMIRATES = [
-  "Abu Dhabi",
-  "Dubai",
-  "Sharjah",
-  "Ajman",
-  "Umm Al Quwain",
-  "Ras Al Khaimah",
-  "Fujairah"
-];
-
+const EMIRATES = ["Abu Dhabi", "Dubai", "Sharjah", "Ajman", "Umm Al Quwain", "Ras Al Khaimah", "Fujairah"];
 const CATEGORIES = [
   "Retail",
   "Food and beverage",
@@ -36,36 +22,24 @@ const CATEGORIES = [
   "Other"
 ];
 
-const INITIAL_FORM = {
+const INITIAL = {
   name: "",
   tradeLicense: "",
   emirate: "Dubai",
   category: "Retail",
-  settlementPreference: "stablecoin" as "stablecoin" | "partner-fiat",
-  walletAddress: "",
-  email: "",
-  password: ""
+  settlementPreference: "stablecoin" as "stablecoin" | "partner-fiat"
 };
-
-function registrationErrorMessage(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 409) return "An account already exists for that email address.";
-    if (error.status === 400) return "Some details were rejected. Review the highlighted fields.";
-    if (error.status === 503) return "The gateway database is unavailable right now. Try again shortly.";
-    return error.message;
-  }
-  return "Registration failed. Try again.";
-}
 
 export default function Register() {
   const router = useRouter();
-  const { signIn } = useSession();
-  const [form, setForm] = useState(INITIAL_FORM);
+  const { session, isResolved } = useSession();
+  const [form, setForm] = useState(INITIAL);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
 
-  function update(key: keyof typeof INITIAL_FORM, value: string) {
+  function update<K extends keyof typeof INITIAL>(key: K, value: (typeof INITIAL)[K]) {
     setForm((current) => ({ ...current, [key]: value }));
   }
 
@@ -73,35 +47,48 @@ export default function Register() {
     event.preventDefault();
     setFieldErrors({});
     setFormError("");
-
-    const parsed = registerSchema.safeParse(form);
+    const parsed = profileSchema.safeParse(form);
     if (!parsed.success) {
       setFieldErrors(zodFieldErrors(parsed.error));
       return;
     }
-
     setBusy(true);
     try {
-      const response = await apiFetch<AuthResponse>("/api/merchants/onboard", {
-        method: "POST",
-        body: parsed.data
-      });
-      signIn({
-        token: response.token,
-        merchantId: response.merchantId,
-        name: form.name,
-        remember: true
-      });
-      router.push("/escrow");
+      await apiFetch("/api/merchants/onboard", { method: "POST", body: parsed.data });
+      setSaved(true);
+      setTimeout(() => router.push("/escrow"), 800);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 400) {
-        const serverErrors = backendFieldErrors(error.fieldErrors);
-        if (Object.keys(serverErrors).length > 0) setFieldErrors(serverErrors);
-      }
-      setFormError(registrationErrorMessage(error));
+      setFormError(errorMessage(error));
     } finally {
       setBusy(false);
     }
+  }
+
+  if (!isResolved) {
+    return (
+      <Shell>
+        <Card>
+          <SkeletonLines count={5} />
+        </Card>
+      </Shell>
+    );
+  }
+
+  if (!session) {
+    return (
+      <Shell>
+        <div className="pagehead">
+          <div>
+            <div className="eyebrow">Merchant onboarding</div>
+            <h1>Sign in first</h1>
+            <p>Your wallet is your merchant identity. Sign a message to create or reopen your profile.</p>
+          </div>
+        </div>
+        <Card className="pad-lg">
+          <WalletSignIn redirectTo="/register" />
+        </Card>
+      </Shell>
+    );
   }
 
   return (
@@ -109,144 +96,57 @@ export default function Register() {
       <div className="pagehead">
         <div>
           <div className="eyebrow">Merchant onboarding</div>
-          <h1>Create your merchant account</h1>
+          <h1>Business profile</h1>
           <p>
-            Set up a testnet merchant profile and a receiving wallet. You can open escrow deals
-            as soon as onboarding completes.
+            Signed in as <span className="mono">{session.walletAddress}</span>. These details are
+            stored for the demo only and are not KYC-verified.
           </p>
         </div>
-        <Link className="btn secondary" href="/login">
-          I already have an account
+        <Link className="btn secondary" href="/escrow">
+          Skip for now
         </Link>
       </div>
 
       <div className="split">
-        <div className="card pad-lg">
+        <Card className="pad-lg">
           <form className="form" onSubmit={submit} noValidate>
             <div className="form-grid">
-              <Field label="Business name" htmlFor="name" error={fieldErrors.name}>
+              <Field label="Business name" htmlFor="name" error={fieldErrors.name?.[0]}>
                 <input
                   id="name"
-                  name="name"
-                  required
                   value={form.name}
-                  aria-invalid={fieldErrors.name ? "true" : undefined}
                   onChange={(event) => update("name", event.target.value)}
                   placeholder="Al Noor Trading LLC"
                 />
               </Field>
-
-              <Field label="Trade licence reference" htmlFor="tradeLicense" error={fieldErrors.tradeLicense}>
+              <Field label="Trade licence reference" htmlFor="tradeLicense" error={fieldErrors.tradeLicense?.[0]}>
                 <input
                   id="tradeLicense"
-                  name="tradeLicense"
-                  required
                   value={form.tradeLicense}
-                  aria-invalid={fieldErrors.tradeLicense ? "true" : undefined}
                   onChange={(event) => update("tradeLicense", event.target.value)}
                   placeholder="DED-123456"
                 />
               </Field>
-
-              <Field label="Emirate" htmlFor="emirate" error={fieldErrors.emirate}>
-                <select
-                  id="emirate"
-                  name="emirate"
-                  required
-                  value={form.emirate}
-                  aria-invalid={fieldErrors.emirate ? "true" : undefined}
-                  onChange={(event) => update("emirate", event.target.value)}
-                >
+              <Field label="Emirate" htmlFor="emirate">
+                <select id="emirate" value={form.emirate} onChange={(event) => update("emirate", event.target.value)}>
                   {EMIRATES.map((emirate) => (
-                    <option key={emirate} value={emirate}>
-                      {emirate}
-                    </option>
+                    <option key={emirate}>{emirate}</option>
                   ))}
                 </select>
               </Field>
-
-              <Field label="Business category" htmlFor="category" error={fieldErrors.category}>
-                <select
-                  id="category"
-                  name="category"
-                  required
-                  value={form.category}
-                  aria-invalid={fieldErrors.category ? "true" : undefined}
-                  onChange={(event) => update("category", event.target.value)}
-                >
+              <Field label="Category" htmlFor="category">
+                <select id="category" value={form.category} onChange={(event) => update("category", event.target.value)}>
                   {CATEGORIES.map((category) => (
-                    <option key={category} value={category}>
-                      {category}
-                    </option>
+                    <option key={category}>{category}</option>
                   ))}
                 </select>
               </Field>
             </div>
 
-            <Field
-              label="Merchant receiving wallet"
-              htmlFor="walletAddress"
-              hint="The address that receives settled payments on-chain. It must be an EVM address you control."
-              error={fieldErrors.walletAddress}
-            >
-              <input
-                id="walletAddress"
-                name="walletAddress"
-                required
-                spellCheck={false}
-                value={form.walletAddress}
-                aria-invalid={fieldErrors.walletAddress ? "true" : undefined}
-                onChange={(event) => update("walletAddress", event.target.value)}
-                placeholder="0x…"
-              />
-            </Field>
-
-            <div className="form-grid">
-              <Field label="Email" htmlFor="email" error={fieldErrors.email}>
-                <input
-                  id="email"
-                  name="email"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  value={form.email}
-                  aria-invalid={fieldErrors.email ? "true" : undefined}
-                  onChange={(event) => update("email", event.target.value)}
-                  placeholder="merchant@example.com"
-                />
-              </Field>
-
-              <Field
-                label="Password"
-                htmlFor="password"
-                hint="At least 10 characters."
-                error={fieldErrors.password}
-              >
-                <input
-                  id="password"
-                  name="password"
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                  minLength={10}
-                  value={form.password}
-                  aria-invalid={fieldErrors.password ? "true" : undefined}
-                  onChange={(event) => update("password", event.target.value)}
-                />
-              </Field>
-            </div>
-
-            <Field
-              label="Settlement preference"
-              htmlFor="settlementPreference"
-              hint="Partner fiat settlement is not enabled in this testnet build."
-              error={fieldErrors.settlementPreference}
-            >
+            <Field label="Settlement preference" htmlFor="settlementPreference">
               <select
                 id="settlementPreference"
-                name="settlementPreference"
                 value={form.settlementPreference}
-                aria-invalid={fieldErrors.settlementPreference ? "true" : undefined}
                 onChange={(event) =>
                   update("settlementPreference", event.target.value as "stablecoin" | "partner-fiat")
                 }
@@ -257,28 +157,18 @@ export default function Register() {
             </Field>
 
             {formError ? <Alert tone="danger">{formError}</Alert> : null}
+            {saved ? <Alert tone="success">Profile saved. Redirecting to your deals…</Alert> : null}
 
             <button className="btn" type="submit" disabled={busy}>
-              {busy ? "Creating account…" : "Create merchant account"}
+              {busy ? "Saving…" : "Save profile"}
             </button>
           </form>
-        </div>
+        </Card>
 
-        <div className="stack">
-          <div className="card">
-            <h2 style={{ fontSize: 17, marginBottom: 8 }}>What onboarding does</h2>
-            <ul className="stack-sm small muted" style={{ paddingLeft: 18, margin: 0 }}>
-              <li>Creates a merchant record and returns a session token valid for 12 hours.</li>
-              <li>Links your receiving wallet to every escrow deal you open.</li>
-              <li>Does not move funds. Onboarding creates a database record only.</li>
-            </ul>
-          </div>
-
-          <Alert tone="warning" title="Prototype limitation">
-            Trade licence details are stored as supplied and are not verified against a KYC provider.
-            The account is created with testnet status only.
-          </Alert>
-        </div>
+        <Alert tone="warning" title="Prototype limitation">
+          Trade licence details are stored as supplied and are not verified against a KYC provider.
+          This account is testnet-only.
+        </Alert>
       </div>
     </Shell>
   );

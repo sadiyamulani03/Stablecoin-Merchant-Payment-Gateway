@@ -1,5 +1,4 @@
 import { API_URL } from "./config";
-import { getToken } from "./auth";
 import type { OnboardingFieldErrors } from "./types";
 
 export class ApiError extends Error {
@@ -19,7 +18,6 @@ export class ApiError extends Error {
 export type ApiRequestOptions = {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
-  auth?: boolean;
   headers?: Record<string, string>;
   signal?: AbortSignal;
 };
@@ -31,6 +29,7 @@ type ErrorBody = {
   details?: { formErrors?: string[]; fieldErrors?: OnboardingFieldErrors };
 };
 
+/// Every API call carries the httpOnly session cookie; the page never handles a bearer token.
 export async function apiFetch<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   if (!API_URL) {
     throw new ApiError(
@@ -41,11 +40,6 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
 
   const headers: Record<string, string> = { Accept: "application/json" };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
-  if (options.auth) {
-    const token = getToken();
-    if (!token) throw new ApiError("Your session has expired. Please sign in again.", 401);
-    headers.Authorization = `Bearer ${token}`;
-  }
   if (options.headers) Object.assign(headers, options.headers);
 
   let response: Response;
@@ -53,8 +47,14 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
     response = await fetch(`${API_URL}${path}`, {
       method: options.method ?? "GET",
       headers,
+      credentials: "include",
       signal: options.signal,
-      body: options.body === undefined ? undefined : (typeof options.body === "string" ? options.body : JSON.stringify(options.body))
+      body:
+        options.body === undefined
+          ? undefined
+          : typeof options.body === "string"
+            ? options.body
+            : JSON.stringify(options.body)
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
@@ -73,8 +73,7 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
 
   if (!response.ok) {
     const body = (parsed ?? {}) as ErrorBody;
-    const message =
-      body.error || body.message || `The request failed with status ${response.status}.`;
+    const message = body.error || body.message || `The request failed with status ${response.status}.`;
     throw new ApiError(message, response.status, {
       code: body.code,
       fieldErrors: body.details?.fieldErrors

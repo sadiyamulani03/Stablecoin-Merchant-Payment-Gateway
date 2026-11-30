@@ -1,4 +1,16 @@
-import { BrowserProvider, Contract, ZeroHash, id, parseUnits, type Signer } from "ethers";
+import {
+  BrowserProvider,
+  Contract,
+  Interface,
+  ZeroAddress,
+  ZeroHash,
+  formatUnits,
+  hexlify,
+  id,
+  parseUnits,
+  randomBytes,
+  type Signer
+} from "ethers";
 import { shortenAddress } from "./format";
 import {
   DEFAULT_CHAIN,
@@ -15,105 +27,62 @@ export type EscrowDeal = {
   exporter: string;
   importer: string;
   arbiter: string;
+  treasury: string;
   amount: bigint;
+  feeBps: number;
   exportDeadline: bigint;
   disputeWindow: bigint;
   shippedAt: bigint;
   disputedAt: bigint;
   resolutionBps: number;
-  votes: number;
   importerSigned: boolean;
   exporterSigned: boolean;
   status: number;
-  tokenBalance: bigint;
-  /// Read from the token contract, so amounts are never scaled by an assumed 2 or 6.
+  evidenceHash: string;
   tokenDecimals: number;
-  /// True when the token balance or decimals could not be read on chain. The deal card shows
-  /// “—” for the token-denominated fields instead of a made-up number.
-  tokenReadFailed: boolean;
   exporterAddress: string;
   importerAddress: string;
   arbiterAddress: string;
 };
 
-export type WalletBalance = {
-  /// Raw base-unit balance from balanceOf.
-  balance: bigint;
-  /// Live decimals from the token contract.
-  decimals: number;
-  /// True when the balance or decimals could not be read on chain.
-  readFailed: boolean;
-};
-
-/// Reads the connected wallet's token balance and the token's live decimals in one call.
-/// On failure it returns safe zeros with readFailed set, so the balance card can show
-/// "—" instead of fabricating a number or crashing.
-export async function readWalletBalance(
-  provider: BrowserProvider,
-  account: string
-): Promise<WalletBalance> {
-  const deployment = DEPLOYMENTS[DEFAULT_CHAIN];
-  if (!deployment.token) {
-    return { balance: BigInt(0), decimals: 0, readFailed: true };
-  }
-  let decimals = 0;
-  let balance = BigInt(0);
-  let readFailed = false;
-  try {
-    decimals = await readTokenDecimals(DEFAULT_CHAIN, provider);
-  } catch (error) {
-    readFailed = true;
-  }
-  if (!readFailed) {
-    try {
-      balance = await (new Contract(deployment.token, TOKEN_ABI, provider).balanceOf(
-        account
-      )) as bigint;
-    } catch (error) {
-      readFailed = true;
-    }
-  }
-  return { balance, decimals, readFailed };
-}
+export type WalletBalance = {balance: bigint; decimals: number; readFailed: boolean};
 
 type ContractRunner = Signer | BrowserProvider;
 
 function escrowFor(chainKey: ChainKey, runner: ContractRunner): Contract {
   const address = DEPLOYMENTS[chainKey].escrow;
-  if (!address) {
-    throw new Error(`No escrow deployment for chain ${chainKey}`);
-  }
+  if (!address) throw new Error(`No escrow deployment for chain ${chainKey}`);
   return new Contract(address, ESCROW_ABI, runner);
 }
 
-const tokenDecimalsCache = new Map<string, number>();
+const decimalsCache = new Map<string, number>();
 
-/// Amounts are stored as raw base units, so their human value depends entirely on the token's own
-/// scale. Decimals are read from the contract (and cached per address) instead of being assumed.
-export async function readTokenDecimals(
-  chainKey: ChainKey,
-  runner: ContractRunner
-): Promise<number> {
+export async function readTokenDecimals(chainKey: ChainKey, runner: ContractRunner): Promise<number> {
   const address = DEPLOYMENTS[chainKey].token;
-  if (!address) {
-    throw new Error(`No token deployment for chain ${chainKey}`);
-  }
-  const cached = tokenDecimalsCache.get(address);
+  if (!address) throw new Error(`No token deployment for chain ${chainKey}`);
+  const cached = decimalsCache.get(address);
   if (cached !== undefined) return cached;
   const decimals = Number(await new Contract(address, TOKEN_ABI, runner).decimals());
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) {
     throw new Error(`The token at ${address} reported unexpected decimals (${decimals}).`);
   }
-  tokenDecimalsCache.set(address, decimals);
+  decimalsCache.set(address, decimals);
   return decimals;
 }
 
-/// The contract stores and compares an absolute Unix timestamp, so a human-facing
-/// number of days has to be added to the current time before it is sent.
-export function deadlineFromDays(
-  days: string,
-  nowSeconds: number = Math.floor(Date.now() / 1000)
-): bigint {
+export async function readWalletBalance(provider: BrowserProvider, account: string): Promise<WalletBalance> {
+  const tokenAddress = DEPLOYMENTS[DEFAULT_CHAIN].token;
+  if (!tokenAddress) return {balance: BigInt(0), decimals: 0, readFailed: true};
+  try {
+    const decimals = await readTokenDecimals(DEFAULT_CHAIN, provider);
+    const balance = (await new Contract(tokenAddress, TOKEN_ABI, provider).balanceOf(account)) as bigint;
+    return {balance, decimals, readFailed: false};
+  } catch {
+    return {balance: BigInt(0), decimals: 0, readFailed: true};
+  }
+}
+
+export function deadlineFromDays(days: string, nowSeconds: number = Math.floor(Date.now() / 1000)): bigint {
   const value = Number(days);
   if (!Number.isFinite(value) || value <= 0) {
     throw new Error("The export deadline must be a positive number of days.");
@@ -121,7 +90,6 @@ export function deadlineFromDays(
   return BigInt(Math.round(nowSeconds + value * SECONDS_PER_DAY));
 }
 
-/// A dispute window is a duration, not a point in time, so it is sent as-is.
 export function windowFromDays(days: string): bigint {
   const value = Number(days);
   if (!Number.isFinite(value) || value < 0) {
@@ -130,23 +98,17 @@ export function windowFromDays(days: string): bigint {
   return BigInt(Math.round(value * SECONDS_PER_DAY));
 }
 
-type LogParser = {
-  parseLog(log: never): { name?: string | null; args?: unknown } | null;
-};
-
-/// openDeal only returns the transaction, so the new deal ID is read back from its
-/// DealOpened event. Logs from other emitters are skipped rather than fatal.
-export function dealIdFromLogs(logs: readonly unknown[], iface: LogParser): string {
+export function dealIdFromLogs(
+  logs: readonly unknown[],
+  contractInterface: {parseLog(log: unknown): {name?: string | null; args?: unknown} | null}
+): string {
   for (const log of logs) {
-    let parsed: ReturnType<LogParser["parseLog"]>;
     try {
-      parsed = iface.parseLog(log as never);
+      const parsed = contractInterface.parseLog(log);
+      const args = parsed?.args as {dealId?: unknown} | undefined;
+      if (parsed?.name === "DealOpened" && args?.dealId) return String(args.dealId);
     } catch {
-      continue; // Not an event this contract declared.
-    }
-    const decoded = parsed?.args as { dealId?: unknown } | undefined;
-    if (parsed?.name === "DealOpened" && decoded?.dealId) {
-      return String(decoded.dealId);
+      continue;
     }
   }
   return "";
@@ -154,50 +116,34 @@ export function dealIdFromLogs(logs: readonly unknown[], iface: LogParser): stri
 
 export async function readEscrowDeal(
   provider: BrowserProvider,
-  dealIdOrHash: string
-): Promise<EscrowDeal> {
-  const deployment = DEPLOYMENTS[DEFAULT_CHAIN];
-  const escrow = escrowFor(DEFAULT_CHAIN, provider);
+  dealIdOrHash: string,
+  chainKey: ChainKey = DEFAULT_CHAIN
+): Promise<EscrowDeal | null> {
+  const escrow = escrowFor(chainKey, provider);
   const deal = await escrow.getDeal(dealIdOrHash);
-  let tokenDecimals = 0;
-  let tokenBalance = BigInt(0);
-  let tokenReadFailed = false;
-  try {
-    tokenDecimals = await readTokenDecimals(DEFAULT_CHAIN, provider);
-  } catch (error) {
-    tokenReadFailed = true;
-  }
-  if (!tokenReadFailed && deployment.token) {
-    try {
-      tokenBalance = await (new Contract(deployment.token, TOKEN_ABI, provider).balanceOf(
-        deployment.escrow
-      )) as bigint;
-    } catch (error) {
-      tokenReadFailed = true;
-    }
-  }
-
+  if (!deal || String(deal.exporter).toLowerCase() === ZeroAddress) return null;
+  const decimals = await readTokenDecimals(chainKey, provider);
   return {
     dealId: dealIdOrHash,
     exporter: shortenAddress(deal.exporter),
     importer: shortenAddress(deal.importer),
     arbiter: shortenAddress(deal.arbiter),
+    treasury: deal.treasury,
     exporterAddress: deal.exporter,
     importerAddress: deal.importer,
     arbiterAddress: deal.arbiter,
-    amount: deal.amount,
+    amount: deal.amount.toBigInt(),
+    feeBps: deal.feeBps.toNumber(),
     exportDeadline: deal.exportDeadline.toBigInt(),
     disputeWindow: deal.disputeWindow.toBigInt(),
     shippedAt: deal.shippedAt.toBigInt(),
     disputedAt: deal.disputedAt.toBigInt(),
     resolutionBps: deal.resolutionBps.toNumber(),
-    votes: deal.votes.toNumber(),
     importerSigned: deal.importerSigned,
     exporterSigned: deal.exporterSigned,
     status: deal.status.toNumber(),
-    tokenBalance,
-    tokenDecimals,
-    tokenReadFailed
+    evidenceHash: String(deal.evidenceHash),
+    tokenDecimals: decimals
   };
 }
 
@@ -211,43 +157,43 @@ export async function openDeal(
     disputeWindowDays: string;
     arbiter: string;
   }
-): Promise<{ txHash: string; dealId: string }> {
+): Promise<{txHash: string; dealId: string}> {
   const escrow = escrowFor(chainKey, signer);
+  const decimals = await readTokenDecimals(chainKey, signer);
+  const salt = hexlify(randomBytes(32));
   const tx = await escrow.openDeal(
     params.importer,
-    parseUnits(params.amount, await readTokenDecimals(chainKey, signer)),
+    parseUnits(params.amount, decimals),
     deadlineFromDays(params.exportDeadlineDays),
     windowFromDays(params.disputeWindowDays),
-    params.arbiter
+    params.arbiter,
+    salt
   );
   const receipt = await tx.wait();
-  return {
-    txHash: tx.hash,
-    dealId: dealIdFromLogs(receipt?.logs ?? [], escrow.interface)
-  };
+  return {txHash: tx.hash, dealId: dealIdFromLogs(receipt?.logs ?? [], escrow.interface)};
 }
 
-export async function fundDeal(
+export async function approveTokenForDeal(
   signer: Signer,
   chainKey: ChainKey,
   dealId: string
-): Promise<string> {
+): Promise<{txHash: string; skipped: boolean}> {
   const escrow = escrowFor(chainKey, signer);
   const tokenAddress = DEPLOYMENTS[chainKey].token;
-  if (!tokenAddress) {
-    throw new Error(`No token deployment for chain ${chainKey}`);
-  }
-
-  // fund() pulls the deal amount with transferFrom, so approve the escrow first.
+  if (!tokenAddress) throw new Error(`No token deployment for chain ${chainKey}`);
   const escrowAddress = await escrow.getAddress();
-  const { amount } = await escrow.getDeal(dealId);
+  const {amount} = await escrow.getDeal(dealId);
   const token = new Contract(tokenAddress, TOKEN_ABI, signer);
-  const allowance: bigint = await token.allowance(await signer.getAddress(), escrowAddress);
-  if (allowance < amount) {
-    await (await token.approve(escrowAddress, amount)).wait();
-  }
+  const owner = await signer.getAddress();
+  const allowance = (await token.allowance(owner, escrowAddress)) as bigint;
+  if (allowance >= amount) return {txHash: "", skipped: true};
+  const tx = await token.approve(escrowAddress, amount);
+  await tx.wait();
+  return {txHash: tx.hash, skipped: false};
+}
 
-  const tx = await escrow.fund(dealId);
+export async function fundDeal(signer: Signer, chainKey: ChainKey, dealId: string): Promise<string> {
+  const tx = await escrowFor(chainKey, signer).fund(dealId);
   await tx.wait();
   return tx.hash;
 }
@@ -256,104 +202,126 @@ export async function markShipped(
   signer: Signer,
   chainKey: ChainKey,
   dealId: string,
-  evidenceHash: string
+  evidenceReference: string
 ): Promise<string> {
-  const escrow = escrowFor(chainKey, signer);
-  const evidence = evidenceHash.trim() ? id(evidenceHash.trim()) : ZeroHash;
-  const tx = await escrow.markShipped(dealId, evidence);
+  const evidence = evidenceReference.trim() ? id(evidenceReference.trim()) : ZeroHash;
+  const tx = await escrowFor(chainKey, signer).markShipped(dealId, evidence);
   await tx.wait();
   return tx.hash;
 }
 
-export async function approveDeal(
-  signer: Signer,
-  chainKey: ChainKey,
-  dealId: string
-): Promise<string> {
+export async function approveDeal(signer: Signer, chainKey: ChainKey, dealId: string): Promise<string> {
   const tx = await escrowFor(chainKey, signer).approve(dealId);
   await tx.wait();
   return tx.hash;
 }
 
-export async function claimAfterDeadline(
-  signer: Signer,
-  chainKey: ChainKey,
-  dealId: string
-): Promise<string> {
+export async function claimAfterDeadline(signer: Signer, chainKey: ChainKey, dealId: string): Promise<string> {
   const tx = await escrowFor(chainKey, signer).claimAfterDeadline(dealId);
   await tx.wait();
   return tx.hash;
 }
 
-export async function reclaimIfNotShipped(
-  signer: Signer,
-  chainKey: ChainKey,
-  dealId: string
-): Promise<string> {
+export async function reclaimIfNotShipped(signer: Signer, chainKey: ChainKey, dealId: string): Promise<string> {
   const tx = await escrowFor(chainKey, signer).reclaimIfNotShipped(dealId);
   await tx.wait();
   return tx.hash;
 }
 
-export async function cancelUnfunded(
-  signer: Signer,
-  chainKey: ChainKey,
-  dealId: string
-): Promise<string> {
+export async function cancelUnfunded(signer: Signer, chainKey: ChainKey, dealId: string): Promise<string> {
   const tx = await escrowFor(chainKey, signer).cancelUnfunded(dealId);
   await tx.wait();
   return tx.hash;
 }
 
-export async function disputeDeal(
-  signer: Signer,
-  chainKey: ChainKey,
-  dealId: string
-): Promise<string> {
+export async function disputeDeal(signer: Signer, chainKey: ChainKey, dealId: string): Promise<string> {
   const tx = await escrowFor(chainKey, signer).dispute(dealId);
   await tx.wait();
   return tx.hash;
 }
 
-export async function signResolution(
+export async function resolveDispute(
   signer: Signer,
   chainKey: ChainKey,
   dealId: string,
-  resolutionBps: number
+  importerShareBps: number
 ): Promise<string> {
-  const tx = await escrowFor(chainKey, signer).signResolution(dealId, resolutionBps);
+  if (!Number.isInteger(importerShareBps) || importerShareBps < 0 || importerShareBps > 10_000) {
+    throw new Error("The importer share must be between 0 and 10000 basis points.");
+  }
+  const tx = await escrowFor(chainKey, signer).resolve(dealId, importerShareBps);
   await tx.wait();
   return tx.hash;
 }
 
-export async function resolveTimeout(
-  signer: Signer,
-  chainKey: ChainKey,
-  dealId: string
-): Promise<string> {
+export async function resolveTimeout(signer: Signer, chainKey: ChainKey, dealId: string): Promise<string> {
   const tx = await escrowFor(chainKey, signer).resolveTimeout(dealId);
   await tx.wait();
   return tx.hash;
 }
 
-export async function stake(
+/// Testnet faucet: MockDDSC.mint is deliberately unrestricted.
+export async function mintTestTokens(
   signer: Signer,
   chainKey: ChainKey,
-  amount: string
+  to: string,
+  humanAmount = "1000"
 ): Promise<string> {
+  const tokenAddress = DEPLOYMENTS[chainKey].token;
+  if (!tokenAddress) throw new Error(`No token deployment for chain ${chainKey}`);
   const decimals = await readTokenDecimals(chainKey, signer);
-  const tx = await escrowFor(chainKey, signer).stake(parseUnits(amount, decimals));
+  const token = new Contract(tokenAddress, TOKEN_ABI, signer);
+  const tx = await token.mint(to, parseUnits(humanAmount, decimals));
   await tx.wait();
   return tx.hash;
 }
 
-export async function unstake(
-  signer: Signer,
-  chainKey: ChainKey,
-  amount: string
-): Promise<string> {
-  const decimals = await readTokenDecimals(chainKey, signer);
-  const tx = await escrowFor(chainKey, signer).unstake(parseUnits(amount, decimals));
-  await tx.wait();
-  return tx.hash;
+const REVERT_MESSAGES: Record<string, string> = {
+  DealNotFound: "This deal does not exist on chain.",
+  WrongStatus: "The deal is not in a state that allows this action. Refresh and check its status.",
+  NotImporter: "Only the importer can do this.",
+  NotExporter: "Only the exporter can do this.",
+  NotArbiter: "Only the arbiter can do this.",
+  NotParticipant: "Your wallet is not a party to this deal.",
+  Expired: "The deadline for this action has passed.",
+  NotExpired: "This is not available yet.",
+  WindowClosed: "The dispute window has closed.",
+  TimeoutNotReached: "The timeout has not been reached yet.",
+  DealExists: "An identical deal already exists.",
+  AmountZero: "The amount must be greater than zero.",
+  PartiesNotDistinct: "Exporter, importer and arbiter must be three different addresses.",
+  ResolutionTooHigh: "The resolution must be between 0 and 10000 basis points.",
+  TransferAmountMismatch: "This token takes a fee on transfer, so it cannot be escrowed.",
+  NothingToSettle: "This deal has already been settled.",
+  EnforcedPause: "New deals are paused by the contract owner. Existing deals can still settle.",
+  ReentrancyGuardReentrantCall: "The transaction was blocked by the reentrancy guard."
+};
+
+/// Decodes a custom error or require string from a failed transaction instead of showing
+/// MetaMask's generic "execution reverted".
+export function describeContractError(error: unknown): string {
+  const candidate = error as {data?: unknown; error?: {data?: unknown}; message?: string; reason?: string};
+  const data = typeof candidate?.data === "string" ? candidate.data : candidate?.error?.data;
+  if (typeof data === "string" && data.startsWith("0x") && data.length >= 10) {
+    try {
+      const parsed = new Interface(ESCROW_ABI).parseError(data);
+      if (parsed) {
+        const message = REVERT_MESSAGES[parsed.name];
+        if (message) return message;
+      }
+    } catch {
+      // Not one of our errors.
+    }
+  }
+  if (candidate?.reason) return candidate.reason;
+  if (typeof candidate?.message === "string" && /execution reverted|CALL_EXCEPTION/i.test(candidate.message)) {
+    const match = /reverted with reason string '([^']+)'/.exec(candidate.message);
+    if (match) return match[1];
+    return "The contract rejected this transaction. Refresh the deal and check that the action is still available.";
+  }
+  return error instanceof Error ? error.message : "The transaction failed.";
+}
+
+export function formatDealAmount(amount: bigint, decimals: number, symbol: string): string {
+  return `${formatUnits(amount, decimals)} ${symbol}`;
 }

@@ -3,7 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
+    "sync:deployments": "node ../scripts/sync-frontend-deployments.mjs",
+    "predev": "node ../scripts/sync-frontend-deployments.mjs",
     "dev": "next dev",
+    "prebuild": "node ../scripts/sync-frontend-deployments.mjs",
     "build": "cross-env NODE_ENV=production next build",
     "start": "next start",
     "test": "vitest run",
