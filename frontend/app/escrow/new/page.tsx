@@ -10,7 +10,7 @@ import { ToastStack, useToasts } from "../../../components/Toast";
 import { useSession } from "../../../components/SessionProvider";
 import { useWallet } from "../../../lib/useWallet";
 import { DEFAULT_CHAIN, NETWORKS, TOKEN_SYMBOL } from "../../../lib/config";
-import { openDeal } from "../../../lib/escrow";
+import { describeContractError, openDeal } from "../../../lib/escrow";
 import { newDealSchema, zodFieldErrors, type FieldErrors } from "../../../lib/validation";
 import { isAddress } from "ethers";
 import { shortenAddress } from "../../../lib/format";
@@ -93,7 +93,7 @@ export default function NewDealPage() {
       setCreated(result);
       update(toast, "success", "Deal opened", `Transaction ${shortenAddress(result.txHash, 10)}`);
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "Could not open the deal.";
+      const message = describeContractError(cause);
       setError(message);
       update(toast, "danger", "Could not open the deal", message);
     } finally {

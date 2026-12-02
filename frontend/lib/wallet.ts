@@ -53,9 +53,8 @@ export function describeWalletError(error: unknown): string {
   if (error instanceof Error && error.message) {
     if (/user rejected|denied/i.test(error.message)) return "You rejected the request in your wallet.";
     if (/insufficient funds/i.test(error.message)) return "Your wallet does not have enough native gas token.";
-    return error.message;
   }
-  return "The wallet request failed. Try again.";
+  return "The wallet request failed. Check the wallet prompt or connection and try again.";
 }
 
 export async function connectAccount(): Promise<{ provider: BrowserProvider; account: string }> {

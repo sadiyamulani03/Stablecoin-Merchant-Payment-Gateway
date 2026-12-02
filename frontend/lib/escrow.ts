@@ -12,6 +12,7 @@ import {
   type Signer
 } from "ethers";
 import { shortenAddress } from "./format";
+import { WalletError, describeWalletError } from "./wallet";
 import {
   DEFAULT_CHAIN,
   DEPLOYMENTS,
@@ -300,6 +301,16 @@ const REVERT_MESSAGES: Record<string, string> = {
 /// Decodes a custom error or require string from a failed transaction instead of showing
 /// MetaMask's generic "execution reverted".
 export function describeContractError(error: unknown): string {
+  // Read-only calls never reach the contract when the wallet is locked, on the wrong account or the
+  // user rejects the prompt, so map those first instead of letting ethers's text through.
+  if (error instanceof WalletError) return describeWalletError(error);
+  const code = (error as {code?: unknown})?.code;
+  if (typeof code === "number") {
+    if (code === 4001 || code === 4900 || code === 4901 || code === 4902 || code === -32002) {
+      return describeWalletError(error);
+    }
+  }
+
   const candidate = error as {data?: unknown; error?: {data?: unknown}; message?: string; reason?: string};
   const data = typeof candidate?.data === "string" ? candidate.data : candidate?.error?.data;
   if (typeof data === "string" && data.startsWith("0x") && data.length >= 10) {
@@ -319,7 +330,12 @@ export function describeContractError(error: unknown): string {
     if (match) return match[1];
     return "The contract rejected this transaction. Refresh the deal and check that the action is still available.";
   }
-  return error instanceof Error ? error.message : "The transaction failed.";
+  if (code === "ACTION_REJECTED") return "You rejected the request in your wallet.";
+  if (code === "INSUFFICIENT_FUNDS") {
+    return "Your wallet does not have enough native gas token for this transaction.";
+  }
+  if (code === "NETWORK_ERROR") return "Could not reach Polygon Amoy. Check your connection and try again.";
+  return "The transaction could not be completed. Refresh the deal and try again.";
 }
 
 export function formatDealAmount(amount: bigint, decimals: number, symbol: string): string {
