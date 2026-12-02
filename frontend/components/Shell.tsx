@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { API_URL_CONFIGURED, DEPLOYMENT_ADDRESSES_MISSING, NETWORKS, DEFAULT_CHAIN } from "../lib/config";
 import { useSession } from "./SessionProvider";
+import { Alert } from "./ui";
 import { shortenAddress } from "../lib/format";
 
 const NAV_LINKS = [
@@ -16,7 +17,7 @@ const NAV_LINKS = [
 export default function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { session, isAuthenticated, signOut } = useSession();
+  const { session, isAuthenticated, signOut, sessionError } = useSession();
   const [menuOpen, setMenuOpen] = useState(false);
 
   const misconfigured = !API_URL_CONFIGURED || DEPLOYMENT_ADDRESSES_MISSING;
@@ -85,6 +86,15 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </header>
+
+      {/* /login renders this itself, inside the sign-in card. */}
+      {sessionError && pathname !== "/login" ? (
+        <div style={{ margin: "16px 0 0" }}>
+          <Alert tone="danger" title="Cannot check your session">
+            {sessionError}
+          </Alert>
+        </div>
+      ) : null}
 
       {misconfigured ? (
         <div className="notice" style={{ margin: "16px 0 0" }}>
