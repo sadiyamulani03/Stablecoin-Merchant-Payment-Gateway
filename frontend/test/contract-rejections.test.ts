@@ -1,18 +1,20 @@
 import {describe, expect, it} from "vitest";
-import type {ContractRunner} from "ethers";
+import {AbiCoder, ZeroHash, id, type ContractRunner} from "ethers";
 import {
   approveDeal,
+  approveTokenForDeal,
   cancelUnfunded,
   claimAfterDeadline,
   describeContractError,
   disputeDeal,
   fundDeal,
   markShipped,
+  mintTestTokens,
   reclaimIfNotShipped,
   resolveDispute,
   resolveTimeout
 } from "../lib/escrow";
-import {DEFAULT_CHAIN} from "../lib/config";
+import {DEFAULT_CHAIN, DEPLOYMENTS} from "../lib/config";
 
 const DEAL_ID = `0x${"ab".repeat(32)}`;
 const ACCOUNT = `0x${"22".repeat(20)}`;
@@ -53,17 +55,107 @@ const WRITES: [string, (runner: ContractRunner) => Promise<unknown>][] = [
   ["reclaimIfNotShipped", (runner) => reclaimIfNotShipped(runner as never, DEFAULT_CHAIN, DEAL_ID)]
 ];
 
+async function expectFriendlyRejection(write: (runner: ContractRunner) => Promise<unknown>, runner: () => ContractRunner) {
+  let failure: unknown;
+  try {
+    await write(runner());
+  } catch (error) {
+    failure = error;
+  }
+  expect(failure).toBeDefined();
+  const message = describeContractError(failure);
+  expect(message).toBe("You rejected the request in your wallet.");
+  expect(message).not.toContain("user rejected action");
+}
+
 describe("a rejected wallet signature", () => {
   it.each(WRITES)("shows the friendly message for %s", async (_name, write) => {
-    let failure: unknown;
-    try {
-      await write(rejectingRunner());
-    } catch (error) {
-      failure = error;
-    }
-    expect(failure).toBeDefined();
-    const message = describeContractError(failure);
-    expect(message).toBe("You rejected the request in your wallet.");
-    expect(message).not.toContain("user rejected action");
+    await expectFriendlyRejection(write, rejectingRunner);
+  });
+});
+
+const selector = (signature: string) => id(signature).slice(0, 10);
+const coder = AbiCoder.defaultAbiCoder();
+
+/// Counts the transactions the wallet was actually asked to send, so a test cannot pass on a read
+/// that failed before the write was ever attempted.
+let sends = 0;
+
+/// The two-step fund flow and the faucet read state before they write, so this runner answers the
+/// reads and then refuses the transaction, the way a wallet does when the prompt is dismissed.
+function tokenRunner(): ContractRunner {
+  sends = 0;
+  const deal = coder.encode(
+    [
+      "address",
+      "address",
+      "address",
+      "address",
+      "uint96",
+      "uint16",
+      "uint64",
+      "uint64",
+      "uint64",
+      "uint64",
+      "uint16",
+      "bool",
+      "bool",
+      "uint8",
+      "bytes32"
+    ],
+    [
+      ACCOUNT,
+      `0x${"33".repeat(20)}`,
+      `0x${"44".repeat(20)}`,
+      `0x${"55".repeat(20)}`,
+      BigInt(1_250_000000),
+      75,
+      BigInt(Math.floor(Date.now() / 1000) + 86_400 * 30),
+      BigInt(86_400 * 7),
+      BigInt(0),
+      BigInt(0),
+      0,
+      false,
+      false,
+      0,
+      ZeroHash
+    ]
+  );
+
+  return {
+    getAddress: async () => ACCOUNT,
+    call: async (tx: {data?: string}) => {
+      const data = tx.data ?? "";
+      if (data.startsWith(selector("getDeal(bytes32)"))) return deal;
+      if (data.startsWith(selector("allowance(address,address)"))) return coder.encode(["uint256"], [BigInt(0)]);
+      if (data.startsWith(selector("decimals()"))) return coder.encode(["uint8"], [6]);
+      throw rejection();
+    },
+    estimateGas: async () => BigInt(60_000),
+    sendTransaction: async () => {
+      sends += 1;
+      throw rejection();
+    },
+    provider: null,
+    connect: () => tokenRunner()
+  } as unknown as ContractRunner;
+}
+
+describe("a rejected wallet signature on token writes", () => {
+  it("shows the friendly message for the approve step of the two-step fund flow", async () => {
+    expect(DEPLOYMENTS[DEFAULT_CHAIN].token).not.toBe("");
+    await expectFriendlyRejection(
+      (runner) => approveTokenForDeal(runner as never, DEFAULT_CHAIN, DEAL_ID),
+      tokenRunner
+    );
+    expect(sends).toBe(1);
+  });
+
+  it("shows the friendly message for the test faucet mint", async () => {
+    await expectFriendlyRejection(
+      (runner) => mintTestTokens(runner as never, DEFAULT_CHAIN, ACCOUNT, "1000"),
+      tokenRunner
+    );
+    expect(sends).toBe(1);
   });
 });
